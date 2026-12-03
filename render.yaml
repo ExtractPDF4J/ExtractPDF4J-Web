@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: extractpdf4j-api
+    runtime: docker
+    plan: standard
+    region: singapore
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: ALLOWED_ORIGINS
+        value: https://extractpdf4j.github.io
+      - key: WORKER_HEAP
+        value: 768m
+      - key: MAX_PDF_PAGES
+        value: 5
+      - key: UPLOADS_ENABLED
+        value: true

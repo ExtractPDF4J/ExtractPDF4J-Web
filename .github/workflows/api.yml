@@ -1,0 +1,16 @@
+name: API build and extraction tests
+on:
+  push:
+    branches: [master]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: debian:trixie-slim
+    steps:
+      - name: Install Java, Maven and matching OCR runtime
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git maven openjdk-21-jdk-headless tesseract-ocr tesseract-ocr-eng libgomp1 libglib2.0-0
+      - uses: actions/checkout@v4
+      - run: mvn -B verify

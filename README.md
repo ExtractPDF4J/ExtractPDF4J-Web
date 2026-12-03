@@ -1,2 +1,93 @@
-# ExtractPDF4J-Web
-ExtractPDF4J is a powerful open-source Java library for extracting tables from PDFs. Supports stream and lattice parsing, OCR for scanned documents, and multi-page table detection—bringing Camelot-style functionality to the JVM world.
+# ExtractPDF4J Spring Boot API
+
+Backend for the [React demo](https://github.com/ExtractPDF4J/ExtractPDF4J-WebReact), using **ExtractPDF4J 2.3.1**, the latest Maven Central release verified when this migration was prepared. This repository contains no frontend. The previous static website is preserved in Git history.
+
+- [Java library](https://github.com/ExtractPDF4J/ExtractPDF4J)
+- [Library documentation](https://extractpdf4j.github.io/ExtractPDF4J/)
+- [React website](https://extractpdf4j.github.io/ExtractPDF4J-WebReact/)
+
+## Run locally
+
+Install JDK 21, Maven 3.9+, and Tesseract with English language data. On Debian/Ubuntu, Tesseract is available as `tesseract-ocr tesseract-ocr-eng`.
+
+```sh
+mvn verify
+java -jar target/app.jar
+```
+
+The API listens on port 8080. No API key is embedded in the React app. The public demo is unauthenticated; host it with the documented resource limits and use non-sensitive PDFs.
+
+## Endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/v1/health` | API availability, library version and upload capability |
+| GET | `/actuator/health` | Spring Boot health check |
+| GET | `/api/v1/modes` | STREAM, LATTICE, OCRSTREAM and HYBRID |
+| GET | `/api/v1/samples` | Synthetic sample metadata |
+| GET | `/api/v1/samples/{id}/pdf` | Original sample PDF |
+| POST | `/api/v1/extract` | Fresh extraction of a synthetic sample |
+| POST | `/api/v1/extract/upload` | Fresh extraction of a multipart PDF upload |
+
+```sh
+curl http://localhost:8080/api/v1/health
+curl -X POST http://localhost:8080/api/v1/extract \
+  -H 'Content-Type: application/json' \
+  -d '{"sample":"statement","mode":"STREAM"}'
+curl -X POST http://localhost:8080/api/v1/extract/upload \
+  -F 'file=@your-document.pdf' -F 'mode=STREAM'
+```
+
+Sample IDs: `statement` (STREAM), `invoice` (LATTICE), `scanned` (OCRSTREAM). Omit `mode` for a sample's suggested mode. Uploaded files default to STREAM. HYBRID is also available.
+
+Responses contain `tables`, `seconds`, `mode`, `source` and `libraryVersion`. Each table contains `filename`, `columns`, `rows`, `csv` and `headerSource`. `csv` is the library's original CSV; the UI downloads it locally. Uploaded documents retain all extracted rows and receive generic display headings. Sample display headings are documented in the catalog; scanned output does not contain a CSV header.
+
+Errors have an `error` message. HTTP statuses: 400 invalid request/mode/file signature, 404 missing sample, 413 oversized input, 422 unreadable/encrypted/over-limit PDF or failed extraction, 429 another extraction is running, 504 extraction timeout. CORS permits only configured browser origins; CORS is not authentication.
+
+## Deploy using Docker
+
+```sh
+docker build -t extractpdf4j-api .
+docker run --rm -p 8080:8080 \
+  -e ALLOWED_ORIGINS=https://extractpdf4j.github.io \
+  --memory=2g --cpus=2 extractpdf4j-api
+```
+
+The Debian 13 runtime matches the tested Tesseract 5.5 environment. The image includes Java 21, the library's native dependencies and Tesseract. It runs as an unprivileged user. Start with **2 GiB RAM** for OCR; native image processing also uses memory outside the Java heap. The Docker build includes all native platforms required by the published library and may download several hundred MiB.
+
+For Render, import `render.yaml` as a Blueprint from this repository's `master` branch after merging. It specifies a **paid Standard instance** for OCR memory; review provider pricing before creating it. Use the provider-assigned HTTPS service URL and `/api/v1/health` as its health check. No deployment is created by this PR.
+
+For another host, build the Dockerfile, set `PORT` as required, allow outbound access during image build, and use an HTTPS ingress with a request timeout longer than 180 seconds. The API requires no database or persistent disk.
+
+## Connect the React website
+
+After deployment, first verify the public health endpoint and each sample extraction. In `ExtractPDF4J-WebReact`, set `public/demo-config.json` to the real HTTPS origin:
+
+```json
+{"apiBaseUrl":"https://YOUR-DEPLOYED-API-HOST"}
+```
+
+Run `npm ci && npm run build` in that repository and commit both the config and generated `docs/` output. Alternatively build with `VITE_API_BASE_URL` set to the same origin (without `/api/v1`). The runtime config makes future host changes possible without changing React source. The existing GitHub Pages project path is independent of the API origin.
+
+`ALLOWED_ORIGINS=https://extractpdf4j.github.io` allows the published frontend. Browser origins do not include repository paths. Add other exact origins as comma-separated values when needed. Credentials/cookies and wildcard origins are not enabled.
+
+## Limits and processing
+
+| Setting | Default |
+| --- | --- |
+| `PORT` | 8080 |
+| `ALLOWED_ORIGINS` | GitHub Pages origin and localhost/127.0.0.1 port 5173 |
+| `EXTRACTION_TIMEOUT_SECONDS` | 180 |
+| `MAX_PDF_PAGES` | 10 (Render blueprint: 5) |
+| `UPLOADS_ENABLED` | true; set false for samples only |
+| `WORKER_HEAP` | 768m |
+
+Uploads are capped at 20 MiB. One extraction runs per API instance; concurrent requests get 429 rather than forming an unbounded queue. Each request starts a separate JVM using the core library. The API terminates timed-out workers and their child processes, removes temporary files and does not store completed results. Output is capped at 10 MiB. Results are returned to the caller and not logged. OCR creates transient images inside the request directory.
+
+The limits suit a small demonstration, not a general document-processing platform. PDFs are processed on the host you choose; use synthetic or non-sensitive documents on the public demo. Add ingress rate limits and monitoring for larger traffic. Do not place confidential credentials in frontend configuration.
+
+## Validation
+
+`mvn verify` runs the real library on all three fixtures and compares CSV output with the verified baseline, plus HTTP health/catalog, invalid input, CORS, page-limit and timeout checks. Samples and expected CSV were migrated unchanged from the React demo. The statement fixture originates in the core library's synthetic bank-statement example. All PDFs are synthetic. The invoice parser's existing multiline-description joining behavior is preserved.
+
+Licensed under [Apache 2.0](LICENSE).
