@@ -23,35 +23,30 @@ jobs:
       - name: Test SSH deployment validation and cleanup
         run: python3 -m unittest discover -s deploy/tests -v
       - run: mvn -B verify
-      - name: Package tested JAR for deployment
-        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && vars.OCI_DEPLOY_ENABLED == 'true'
-        run: |
-          mkdir bundle
-          cp target/app.jar bundle/app.jar
-          cp deploy/Dockerfile.runtime deploy/remote-deploy.sh bundle/
-          (cd bundle && sha256sum app.jar > app.jar.sha256)
-          tar -czf deploy-bundle.tar.gz -C bundle .
-      - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && vars.OCI_DEPLOY_ENABLED == 'true'
-        with:
-          name: oracle-deploy-${{ github.sha }}
-          path: deploy-bundle.tar.gz
-          retention-days: 1
-          compression-level: 0
+
   deploy:
     needs: test
     if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && vars.OCI_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
+    container: debian:trixie-slim
     environment: production
     timeout-minutes: 30
     concurrency:
       group: oracle-production
       cancel-in-progress: false
     steps:
+      - name: Install build and SSH tools
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3 maven openjdk-21-jdk-headless tesseract-ocr tesseract-ocr-eng libgomp1 libglib2.0-0 openssh-client curl tar gzip
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: oracle-deploy-${{ github.sha }}
+      - name: Build and verify the exact JAR being deployed
+        run: mvn -B verify
+      - name: Package deployment bundle locally
+        run: |
+          mkdir bundle
+          cp target/app.jar bundle/app.jar
+          cp deploy/Dockerfile.runtime deploy/remote-deploy.sh bundle/
+          (cd bundle && sha256sum app.jar > app.jar.sha256)
+          tar -czf deploy-bundle.tar.gz -C bundle .
       - name: Deploy to Oracle VM and verify HTTPS
         env:
           OCI_SSH_HOST: ${{ secrets.OCI_SSH_HOST }}

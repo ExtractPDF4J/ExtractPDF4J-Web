@@ -66,7 +66,7 @@ After merging, a push to `master` runs tests and deploys only when enabled. To d
 The workflow:
 
 1. Runs all eight API tests with the same Debian 13/Tesseract 5.5 environment used by the runtime.
-2. Bundles the tested JAR, a SHA-256 checksum and the deployment script into a one-day workflow artifact.
+2. Rebuilds and verifies the exact JAR in the production job, then bundles it with a SHA-256 checksum and the deployment script. No GitHub artifact storage or container registry is required.
 3. Connects with key-only SSH and strict, pinned host-key verification.
 4. Builds the runtime image natively on the Oracle VM, supporting ARM64 and AMD64 without a cross-compiled image registry.
 5. Starts a candidate on loopback port 18080 and runs fresh STREAM, LATTICE and OCRSTREAM sample extractions. Native ARM support is verified here before the running service is replaced.
