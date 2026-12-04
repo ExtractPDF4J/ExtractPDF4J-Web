@@ -91,3 +91,7 @@ The limits suit a small demonstration, not a general document-processing platfor
 `mvn verify` runs the real library on all three fixtures and compares CSV output with the verified baseline, plus HTTP health/catalog, invalid input, CORS, page-limit and timeout checks. Samples and expected CSV were migrated unchanged from the React demo. The statement fixture originates in the core library's synthetic bank-statement example. All PDFs are synthetic. The invoice parser's existing multiline-description joining behavior is preserved.
 
 Licensed under [Apache 2.0](LICENSE).
+
+## Direct Oracle deployment pipeline
+
+See [deploy/ORACLE.md](deploy/ORACLE.md) for one-time VM preparation and the exact GitHub secrets/variables. After setup, pushes to `master` test the app, deploy over pinned SSH, validate all three parsers in a candidate container, and activate HTTPS. Deployment is disabled by default; no Oracle resources are created by this workflow.
