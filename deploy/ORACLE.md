@@ -4,7 +4,7 @@ This pipeline deploys to an existing VM. It does **not** create Oracle infrastru
 
 ## 1. Create the VM once
 
-For this demonstration use an Always Free-eligible **VM.Standard.A1.Flex**, **1 OCPU / 6 GB RAM**, with **Canonical Ubuntu 24.04 Minimal aarch64**. Confirm eligibility and your account's remaining free allowances in Oracle before creation. Keep boot volumes within the free allowance too. The original 1 GB E2 Micro is too small for this deployment's candidate-and-live validation.
+For this demonstration use an Always Free-eligible **VM.Standard.A1.Flex**, **1 OCPU / 6 GB RAM**, with **Canonical Ubuntu 24.04 Minimal aarch64**. Confirm eligibility and your account's remaining free allowances in Oracle before creation. Keep boot volumes within the free allowance too. A 1 GB E2 Micro can use the experimental small-host profile described below; it does not run a candidate alongside the live API.
 
 The VM needs a public IPv4 address, a public subnet and a route to an Internet Gateway. Allow inbound HTTP/HTTPS on TCP 80/443 in the OCI subnet/NSG rules and host firewall. Port 8080 stays bound to loopback and must not be exposed. SSH must be reachable from the GitHub Actions runner; hosted-runner addresses change, so coordinate your SSH allowlist accordingly. Keep key-based authentication. This pipeline does not modify OCI networking or firewall rules.
 
@@ -12,7 +12,7 @@ Choose a DNS hostname pointing to the VM's public IP. For an initial no-purchase
 
 ## 2. Bootstrap Ubuntu once
 
-SSH into the VM as `ubuntu` using the private key you downloaded during instance creation. Keep that key private.
+SSH into an Ubuntu VM as `ubuntu` using the private key you downloaded during instance creation. Keep that key private.
 
 After the PR is merged:
 
@@ -25,6 +25,8 @@ sudo bash deploy/bootstrap-ubuntu.sh
 
 If the Minimal image has no Git, first run `sudo apt-get update && sudo apt-get install -y git`. Log out of SSH and reconnect after bootstrap, then verify `docker info` works without sudo. Docker group access is equivalent to root access on this VM; use a dedicated VM and deployment key.
 
+For **Oracle Linux 9**, use username `opc`, install Git with `sudo dnf install -y git`, clone this repository and run **`sudo bash deploy/bootstrap-oraclelinux.sh`** instead. This installs the distro-supported Podman. Deployment scripts use `sudo -n podman` via a compatibility function, relying on the OCI login user's existing sudo access. SELinux remains enabled; proxy mounts are relabeled for the container. The bootstrap enables `podman-restart.service` so running containers restart after a reboot.
+
 The bootstrap installs Docker from Ubuntu packages, creates `/opt/extractpdf4j`, and prints the SSH server's **public** host key. It does not install a self-hosted GitHub runner, configure passwords or open firewall ports.
 
 ## 3. Configure GitHub
@@ -34,7 +36,7 @@ In **ExtractPDF4J-Web → Settings → Environments**, create `production`. You 
 | Secret | Value |
 | --- | --- |
 | `OCI_SSH_HOST` | VM public IPv4 address or SSH hostname |
-| `OCI_SSH_USER` | `ubuntu` |
+| `OCI_SSH_USER` | `ubuntu` for Ubuntu, **`opc` for Oracle Linux** |
 | `OCI_SSH_PRIVATE_KEY` | Entire private deployment key, including BEGIN/END lines |
 | `OCI_SSH_KNOWN_HOSTS` | Verified SSH known-hosts line for that exact host and port |
 
@@ -89,3 +91,15 @@ Rebuild and commit its `docs/` output, as described in React PR #11. Later backe
 ## Disable or troubleshoot
 
 Set `OCI_DEPLOY_ENABLED=false` to stop future automatic deployments; it does not stop the VM or the running API. Inspect Actions logs, `docker ps -a` and `docker logs extractpdf4j-proxy` on the VM. An SSH permission or host-key error must be fixed in the settings, not bypassed by disabling verification. API containers deliberately suppress parser document contents from logs.
+
+
+## Experimental 1 GB Oracle Linux profile
+
+The deployment entry point automatically chooses `remote-deploy-small.sh` when the host has less than 4 GB RAM. It requires at least approximately 1 GB. On the user's E2 Micro, it:
+
+- Stops the existing API before building the replacement runtime image. This introduces downtime during build, startup and extraction checks.
+- Uses a 700 MiB API-container limit, 128 MiB API heap, 256 MiB worker heap and a 96 MiB proxy-container limit. A worker still runs in a separate process; only one extraction runs at a time.
+- Caps PDFs at 2 pages and multipart uploads at 5 MiB, with 200 DPI for image-based parsers instead of the standard 300 DPI. Lower resolution can reduce accuracy.
+- Runs actual STREAM, LATTICE and OCRSTREAM smoke requests and rolls back if a request fails or returns no tables. This checks operability, not exact cell accuracy.
+
+**This is an experiment, not a promise that OCR fits on the 1 GB machine.** Java heap limits do not bound native OpenCV/Tesseract memory or host services. The VM can still run out of memory, especially during OCR. No swap is created and no OS security settings are disabled. If it fails, retain the failure logs and use a larger host rather than presenting cached output as live extraction. The existing eight CSV-baseline tests continue to use the standard 300 DPI configuration.

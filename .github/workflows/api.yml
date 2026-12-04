@@ -44,7 +44,7 @@ jobs:
         run: |
           mkdir bundle
           cp target/app.jar bundle/app.jar
-          cp deploy/Dockerfile.runtime deploy/remote-deploy.sh bundle/
+          cp deploy/Dockerfile.runtime deploy/remote-deploy*.sh deploy/container-engine.sh bundle/
           (cd bundle && sha256sum app.jar > app.jar.sha256)
           tar -czf deploy-bundle.tar.gz -C bundle .
       - name: Deploy to Oracle VM and verify HTTPS

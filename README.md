@@ -95,3 +95,5 @@ Licensed under [Apache 2.0](LICENSE).
 ## Direct Oracle deployment pipeline
 
 See [deploy/ORACLE.md](deploy/ORACLE.md) for one-time VM preparation and the exact GitHub secrets/variables. After setup, pushes to `master` test the app, deploy over pinned SSH, validate all three parsers in a candidate container, and activate HTTPS. Deployment is disabled by default; no Oracle resources are created by this workflow.
+
+For Oracle Linux 9, use the `opc` login and `deploy/bootstrap-oraclelinux.sh`. Hosts under 4 GB use an experimental sequential deployment with reduced memory, page/upload limits and 200 DPI; see the Oracle guide before enabling it. OCR on a 1 GB host is not yet validated.

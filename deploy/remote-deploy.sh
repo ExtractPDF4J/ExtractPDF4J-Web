@@ -8,6 +8,10 @@ origins=${3:-https://extractpdf4j.github.io}
 [[ "$domain" =~ ^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$ && "$domain" == *.* ]] || exit 2
 [[ "$origins" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?(,https://[a-zA-Z0-9.-]+(:[0-9]+)?)*$ ]] || exit 2
 cd "$(dirname "$(realpath "$0")")"
+source ./container-engine.sh
+if [[ $(awk '/MemTotal/ {print $2}' /proc/meminfo) -lt 4000000 ]]; then
+  exec bash ./remote-deploy-small.sh "$release" "$domain" "$origins"
+fi
 for tool in docker curl flock; do command -v "$tool" >/dev/null; done
 [[ -d /opt/extractpdf4j && -w /opt/extractpdf4j ]] || { echo 'Run bootstrap-ubuntu.sh first.'; exit 1; }
 exec 9>/opt/extractpdf4j/deploy.lock
@@ -85,7 +89,7 @@ fi
 if ! healthy 8080; then echo 'API health check failed.'; exit 1; fi
 # Caddy manages HTTPS certificates for the supplied DNS name. The API remains loopback-only.
 printf '%s {\n  reverse_proxy 127.0.0.1:8080\n}\n' "$domain" > /opt/extractpdf4j/Caddyfile.next
-docker run --rm -v /opt/extractpdf4j/Caddyfile.next:/etc/caddy/Caddyfile:ro caddy:2 \
+docker run --rm -v /opt/extractpdf4j/Caddyfile.next:/etc/caddy/Caddyfile:ro,Z docker.io/library/caddy:2 \
   caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 # Preserve the bind-mounted inode when reloading an existing proxy.
 cat /opt/extractpdf4j/Caddyfile.next > /opt/extractpdf4j/Caddyfile
@@ -94,8 +98,8 @@ if docker container inspect extractpdf4j-proxy >/dev/null 2>&1; then
   docker exec extractpdf4j-proxy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
 else
   docker run -d --name extractpdf4j-proxy --restart unless-stopped --network host \
-    -v /opt/extractpdf4j/Caddyfile:/etc/caddy/Caddyfile:ro \
-    -v extractpdf4j-caddy-data:/data -v extractpdf4j-caddy-config:/config caddy:2 >/dev/null
+    -v /opt/extractpdf4j/Caddyfile:/etc/caddy/Caddyfile:ro,Z \
+    -v extractpdf4j-caddy-data:/data -v extractpdf4j-caddy-config:/config docker.io/library/caddy:2 >/dev/null
 fi
 if ! curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 5 --max-time 10 "https://$domain/api/v1/health" >/dev/null; then
   echo 'Public HTTPS check failed.'; exit 1

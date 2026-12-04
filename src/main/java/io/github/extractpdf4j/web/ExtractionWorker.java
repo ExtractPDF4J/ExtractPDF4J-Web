@@ -33,12 +33,14 @@ public class ExtractionWorker {
         return;
       }
     }
+    float dpi = Math.max(
+        150, Math.min(450, Integer.parseInt(System.getenv().getOrDefault("OCR_DPI", "300"))));
     BaseParser parser =
         switch (mode) {
           case STREAM -> new StreamParser(input.toString());
-          case LATTICE -> new LatticeParser(input.toString()).dpi(300);
-          case OCRSTREAM -> new OcrStreamParser(input.toString()).dpi(300);
-          case HYBRID -> new HybridParser(input.toString()).dpi(300);
+          case LATTICE -> new LatticeParser(input.toString()).dpi(dpi);
+          case OCRSTREAM -> new OcrStreamParser(input.toString()).dpi(dpi);
+          case HYBRID -> new HybridParser(input.toString()).dpi(dpi);
         };
     long start = System.nanoTime();
     List<Table> tables = parser.pages("all").parse();
