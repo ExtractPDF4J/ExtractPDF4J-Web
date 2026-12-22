@@ -1,0 +1,15 @@
+FROM maven:3.9.11-eclipse-temurin-21 AS build
+WORKDIR /build
+COPY pom.xml .
+RUN mvn -B -q dependency:go-offline
+COPY src src
+RUN mvn -B -q -DskipTests package
+
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends openjdk-21-jre-headless tesseract-ocr tesseract-ocr-eng libgomp1 libglib2.0-0 ca-certificates && rm -rf /var/lib/apt/lists/* && useradd --create-home --uid 10001 app
+WORKDIR /app
+COPY --from=build --chown=app:app /build/target/app.jar /app/app.jar
+USER app
+ENV PORT=8080 JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=35 -Djava.awt.headless=true" OMP_THREAD_LIMIT=1
+EXPOSE 8080
+ENTRYPOINT ["java","-jar","/app/app.jar"]
