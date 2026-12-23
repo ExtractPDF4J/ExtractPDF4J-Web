@@ -28,7 +28,7 @@ public class ExtractionController {
 
   @GetMapping("/health")
   public Map<String, Object> health() {
-    return Map.of("status", "ok", "libraryVersion", "2.3.1", "uploadsEnabled", uploads);
+    return Map.of("status", "ok", "libraryVersion", LibraryVersion.current(), "uploadsEnabled", uploads);
   }
 
   @GetMapping("/modes")

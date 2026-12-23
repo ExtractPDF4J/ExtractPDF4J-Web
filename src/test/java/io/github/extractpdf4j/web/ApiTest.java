@@ -39,7 +39,7 @@ class ApiTest {
   @Test
   void healthAndCatalog() throws Exception {
     assertEquals(200, request("/health", "GET", null, null).statusCode());
-    assertTrue(request("/health", "GET", null, null).body().contains("2.3.1"));
+    assertTrue(request("/health", "GET", null, null).body().contains("2.3.2"));
     assertTrue(request("/modes", "GET", null, null).body().contains("OCRSTREAM"));
     assertEquals(200, request("/samples", "GET", null, null).statusCode());
     assertEquals(404, request("/samples/missing/pdf", "GET", null, null).statusCode());
@@ -118,11 +118,29 @@ class ApiTest {
     }
   }
 
+  @Test
+  void uploadedFiveColumnStatementExcludesPageProse() throws Exception {
+    try (var input = getClass().getResourceAsStream("/samples/fictional-nzd-statement.pdf")) {
+      assertNotNull(input);
+      var result = service.extract(input.readAllBytes(), Mode.STREAM, null);
+      assertEquals("2.3.2", result.libraryVersion());
+      assertEquals(1, result.tables().size());
+      var table = result.tables().getFirst();
+      assertEquals(5, table.columns().size());
+      // Uploaded PDFs retain the CSV header as a row; no rows are dropped.
+      assertEquals(21, table.rows().size());
+      assertEquals(List.of("01 Nov", "Opening balance", "-", "-", "1,250.00"), table.rows().get(1));
+      assertEquals(List.of("30 Nov", "Interest credit", "-", "2.45", "4,753.20"), table.rows().getLast());
+      assertFalse(table.csv().contains("Account holder"));
+      assertFalse(table.csv().contains("Total withdrawals"));
+    }
+  }
+
   void verify(String id, int tables) throws Exception {
     var sample = catalog.find(id);
     var result = service.extract(catalog.pdf(sample), sample.mode(), sample);
     assertEquals(tables, result.tables().size());
-    assertEquals("2.3.1", result.libraryVersion());
+    assertEquals("2.3.2", result.libraryVersion());
     for (int i = 0; i < tables; i++) {
       try (var in = getClass().getResourceAsStream("/expected/" + id + "-" + (i + 1) + ".csv")) {
         assertNotNull(in);
