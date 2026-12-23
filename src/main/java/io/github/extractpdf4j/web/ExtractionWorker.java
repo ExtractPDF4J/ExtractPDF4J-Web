@@ -74,6 +74,6 @@ public class ExtractionWorker {
                 Math.round((System.nanoTime() - start) / 1e7) / 100.0,
                 mode,
                 "Fresh ExtractPDF4J execution",
-                "2.3.1"));
+                LibraryVersion.current()));
   }
 }

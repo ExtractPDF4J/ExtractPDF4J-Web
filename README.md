@@ -1,6 +1,6 @@
 # ExtractPDF4J Spring Boot API
 
-Backend for the [React demo](https://github.com/ExtractPDF4J/ExtractPDF4J-WebReact), using **ExtractPDF4J 2.3.1**, the latest Maven Central release verified when this migration was prepared. This repository contains no frontend. The previous static website is preserved in Git history.
+Backend for the [React demo](https://github.com/ExtractPDF4J/ExtractPDF4J-WebReact), using **ExtractPDF4J 2.3.2**. Merge this upgrade only after all 2.3.2 artifacts are available from Maven Central. This repository contains no frontend. The previous static website is preserved in Git history.
 
 - [Java library](https://github.com/ExtractPDF4J/ExtractPDF4J)
 - [Library documentation](https://extractpdf4j.github.io/ExtractPDF4J/)
@@ -97,3 +97,37 @@ Licensed under [Apache 2.0](LICENSE).
 See [deploy/ORACLE.md](deploy/ORACLE.md) for one-time VM preparation and the exact GitHub secrets/variables. After setup, pushes to `master` test the app, deploy over pinned SSH, validate all three parsers in a candidate container, and activate HTTPS. Deployment is disabled by default; no Oracle resources are created by this workflow.
 
 For Oracle Linux 9, use the `opc` login and `deploy/bootstrap-oraclelinux.sh`. Hosts under 4 GB use an experimental sequential deployment with reduced memory, page/upload limits and 200 DPI; see the Oracle guide before enabling it. OCR on a 1 GB host is not yet validated.
+
+## Upgrade the direct Oracle systemd deployment to 2.3.2
+
+This is separate from the optional container pipeline. The current direct deployment
+uses `/opt/extractpdf4j-runtime/app-compatible.jar` and Java 21. First confirm 2.3.2
+is published to Maven Central; a GitHub release page alone does not publish JARs.
+
+Build on your development machine with Java 21 and Maven:
+
+```sh
+mvn -B -Poracle-linux9 -Djavacpp.platform=linux-x86_64 verify
+```
+
+The `oracle-linux9` profile retains the previously verified Bytedeco 1.5.11 native
+set (OpenCV 4.10.0 and Tesseract 5.5.0). This avoids reintroducing the glibc 2.35
+requirement from upstream native binaries on the glibc 2.34 host. Container builds
+on Debian 13 do not require this profile. Do not mix the two native dependency sets.
+
+Deploy `target/app.jar` as the systemd service's `app-compatible.jar`, keeping a
+backup of the previous JAR for rollback. Preserve the existing OCR environment,
+Tessdata, one-request concurrency and systemd memory limits. Restart only after
+the upload completes, allow startup to finish, and then verify:
+
+```sh
+curl --fail --show-error --max-time 30 http://127.0.0.1:8080/api/v1/health
+```
+
+Health and extraction responses read `libraryVersion` from the bundled core JAR's
+Maven metadata, rather than a hardcoded constant. Require `2.3.2`, then verify the
+public HTTPS health endpoint and run STREAM/LATTICE/OCRSTREAM sequentially.
+Test the fictional NZD upload with STREAM: five columns, 21 rows including the CSV
+header, closing balance `4,753.20`, and no account metadata/footer in the table.
+The UI will report the actual server version after an explicit extraction.
+The new fixture is test-only and does not change the public sample catalog.
