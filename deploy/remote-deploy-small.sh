@@ -7,7 +7,8 @@ release=${1:?}; domain=${2:?}; origins=${3:?}
 [[ "$origins" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?(,https://[a-zA-Z0-9.-]+(:[0-9]+)?)*$ ]] || exit 2
 cd "$(dirname "$(realpath "$0")")"
 source ./container-engine.sh
-for tool in docker curl flock; do command -v "$tool" >/dev/null; done
+source ./remote-deploy-verify.sh
+for tool in docker curl flock python3; do command -v "$tool" >/dev/null; done
 [[ $(awk '/MemTotal/ {print $2}' /proc/meminfo) -ge 800000 ]] || { echo 'At least 1 GB VM required.'; exit 1; }
 [[ -d /opt/extractpdf4j && -w /opt/extractpdf4j ]] || { echo 'Run the bootstrap first.'; exit 1; }
 exec 9>/opt/extractpdf4j/deploy.lock
@@ -53,7 +54,7 @@ on_exit() {
 trap on_exit EXIT
 # The previous API is stopped: no candidate/live overlap on a 1 GB VM.
 docker build -f Dockerfile.runtime -t "extractpdf4j-api:$release" .
-if ! docker run -d --name extractpdf4j-api --restart unless-stopped --memory=700m --cpus=1 --pids-limit=256 \
+if ! docker run -d --name extractpdf4j-api --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m,mode=1777 --cap-drop ALL --security-opt no-new-privileges --restart unless-stopped --memory=700m --cpus=1 --pids-limit=256 \
   -p 127.0.0.1:8080:8080 -e "ALLOWED_ORIGINS=$origins" \
   -e 'JAVA_TOOL_OPTIONS=-Xms32m -Xmx128m -XX:MaxDirectMemorySize=32m -XX:ReservedCodeCacheSize=48m -XX:ActiveProcessorCount=1 -Xss512k -Djava.awt.headless=true' \
   -e WORKER_HEAP=256m -e MAX_PDF_PAGES=2 -e MAX_UPLOAD_SIZE=5MB -e MAX_REQUEST_SIZE=6MB -e OCR_DPI=200 \
@@ -70,6 +71,7 @@ for sample in statement invoice scanned; do
  grep -Eq '"tables"[[:space:]]*:[[:space:]]*\[[[:space:]]*\{' "$sample-result.json" || { echo "No output for $sample"; exit 1; }
  rm "$sample-result.json"
 done
+verify_unified_ocr http://127.0.0.1:8080 || { echo "Candidate OCR failed."; exit 1; }
 # Caddy manages HTTPS certificates for the supplied DNS name. The API remains loopback-only.
 printf '%s {\n  reverse_proxy 127.0.0.1:8080\n}\n' "$domain" > /opt/extractpdf4j/Caddyfile.next
 docker run --rm -v /opt/extractpdf4j/Caddyfile.next:/etc/caddy/Caddyfile:ro,Z docker.io/library/caddy:2 \
@@ -87,6 +89,7 @@ fi
 if ! curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 5 --max-time 10 "https://$domain/api/v1/health" >/dev/null; then
   echo 'Public HTTPS check failed.'; exit 1
 fi
+verify_unified_ocr "https://$domain" || { echo "Public HTTPS OCR verification failed."; exit 1; }
 printf '%s\n' "$release" > /opt/extractpdf4j/current-release
 trap - EXIT
 # Delete older application images while retaining the active and rollback images.
