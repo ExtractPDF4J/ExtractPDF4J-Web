@@ -82,7 +82,8 @@ jobs:
           severe=[v for r in report.get("Results",[]) for v in r.get("Vulnerabilities",[]) if v.get("Severity") in {"HIGH","CRITICAL"}]
           fixable=[v for v in severe if v.get("FixedVersion")]
           for v in severe: print(v.get("VulnerabilityID"),v.get("PkgName"),v.get("InstalledVersion"),v.get("FixedVersion"))
-          if fixable: raise SystemExit("Fixable high/critical vulnerabilities require remediation")
+          print(f"High/critical findings: {len(severe)}; fixable: {len(fixable)}")
+          if severe: raise SystemExit("High/critical vulnerabilities require remediation or explicit independent risk acceptance")
           PY
       - name: Collect logs and remove test container
         if: always()
