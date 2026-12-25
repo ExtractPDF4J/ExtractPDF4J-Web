@@ -46,6 +46,34 @@ class ApiTest {
   }
 
   @Test
+  void unifiedOcrCapabilityAndRealExtraction() throws Exception {
+    boolean available = UnifiedOcrSupport.available();
+    if (Boolean.getBoolean("extractpdf4j.requireUnified")) assertTrue(available);
+    var modes = request("/modes", "GET", null, null);
+    assertEquals(available, modes.body().contains("\"OCR\""));
+    assertEquals("no-store", modes.headers().firstValue("Cache-Control").orElse(""));
+    var result = request("/extract", "POST", "{\"sample\":\"scanned\",\"mode\":\"OCR\"}", null);
+    assertEquals(available ? 200 : 503, result.statusCode(), result.body());
+    if (available) {
+      var doc = new tools.jackson.databind.json.JsonMapper().readTree(result.body()).get("document");
+      assertNotNull(doc);
+      assertFalse(doc.get("text").asText().isBlank());
+      assertFalse(doc.get("pages").isEmpty());
+      var img = new java.awt.image.BufferedImage(900, 500, java.awt.image.BufferedImage.TYPE_INT_RGB);
+      var g = img.createGraphics();
+      g.setColor(java.awt.Color.WHITE); g.fillRect(0,0,900,500);
+      g.setColor(java.awt.Color.BLACK); g.setFont(new java.awt.Font("SansSerif", 0, 36));
+      g.drawString("Invoice number: TEST-7319", 40, 80);
+      g.drawString("Total: $27.50", 40, 145); g.dispose();
+      var bytes = new java.io.ByteArrayOutputStream();
+      javax.imageio.ImageIO.write(img, "png", bytes);
+      var parsed = service.extract(bytes.toByteArray(), Mode.OCR, null);
+      assertTrue(parsed.document().get("text").asText().contains("TEST-7319"));
+      assertEquals(400, assertThrows(ApiException.class, () -> service.extract(bytes.toByteArray(), Mode.STREAM, null)).status);
+    }
+  }
+
+  @Test
   void rejectsInvalidModeAndUntrustedCors() throws Exception {
     assertEquals(
         400,

@@ -9,7 +9,8 @@ public final class Models {
     STREAM,
     LATTICE,
     OCRSTREAM,
-    HYBRID
+    HYBRID,
+    OCR
   }
 
   public record Sample(
@@ -23,7 +24,12 @@ public final class Models {
       String headerSource) {}
 
   public record Extraction(
-      List<TableOutput> tables, double seconds, Mode mode, String source, String libraryVersion) {}
+      List<TableOutput> tables, double seconds, Mode mode, String source, String libraryVersion,
+      tools.jackson.databind.JsonNode document) {
+    public Extraction(List<TableOutput> tables, double seconds, Mode mode, String source, String libraryVersion) {
+      this(tables, seconds, mode, source, libraryVersion, null);
+    }
+  }
 
   public record SampleRequest(String sample, String mode) {}
 }
