@@ -51,6 +51,8 @@ public class ExtractionService {
                   "-XX:ActiveProcessorCount=2",
                   "-Djava.awt.headless=true",
                   "-Djava.io.tmpdir=" + dir,
+                  "-Duser.home=" + dir,
+                  "-Dorg.bytedeco.javacpp.cachedir=" + dir.resolve("javacpp-cache"),
                   "-Docr=cli"));
       java.io.File source = new ApplicationHome(Application.class).getSource();
       if (source != null && source.isFile() && source.getName().endsWith(".jar"))
@@ -89,9 +91,12 @@ public class ExtractionService {
         process.waitFor(Math.min(left, TimeUnit.MILLISECONDS.toNanos(100)), TimeUnit.NANOSECONDS);
       }
       if (timeout <= 0) throw new ApiException(504, "Extraction timed out. Try a smaller document.");
-      if (process.exitValue() != 0 || !Files.isRegularFile(output))
+      if (process.exitValue() != 0 || !Files.isRegularFile(output)) {
+        org.slf4j.LoggerFactory.getLogger(ExtractionService.class)
+            .warn("Extraction worker failed: mode={}, exit={}", mode, process.exitValue());
         throw new ApiException(
             422, "Unable to extract this document. Try another mode or a smaller document.");
+      }
       if (Files.size(output) > 10 * 1024 * 1024)
         throw new ApiException(422, "The result is too large. Try a smaller document.");
       var tree = mapper.readTree(output.toFile());

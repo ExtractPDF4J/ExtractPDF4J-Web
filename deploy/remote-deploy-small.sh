@@ -54,7 +54,7 @@ on_exit() {
 trap on_exit EXIT
 # The previous API is stopped: no candidate/live overlap on a 1 GB VM.
 docker build -f Dockerfile.runtime -t "extractpdf4j-api:$release" .
-if ! docker run -d --name extractpdf4j-api --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m,mode=1777 --cap-drop ALL --security-opt no-new-privileges --restart unless-stopped --memory=700m --cpus=1 --pids-limit=256 \
+if ! docker run -d --name extractpdf4j-api --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,size=192m,mode=1777 --cap-drop ALL --security-opt no-new-privileges --restart unless-stopped --memory=700m --cpus=1 --pids-limit=256 \
   -p 127.0.0.1:8080:8080 -e "ALLOWED_ORIGINS=$origins" \
   -e 'JAVA_TOOL_OPTIONS=-Xms32m -Xmx128m -XX:MaxDirectMemorySize=32m -XX:ReservedCodeCacheSize=48m -XX:ActiveProcessorCount=1 -Xss512k -Djava.awt.headless=true' \
   -e WORKER_HEAP=256m -e MAX_PDF_PAGES=2 -e MAX_UPLOAD_SIZE=5MB -e MAX_REQUEST_SIZE=6MB -e OCR_DPI=200 \

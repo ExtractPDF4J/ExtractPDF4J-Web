@@ -24,7 +24,7 @@ sha256sum -c app.jar.sha256
 docker build -f Dockerfile.runtime -t "extractpdf4j-api:$release" .
 # Start on a separate loopback port. The running API stays up during validation.
 docker rm -f extractpdf4j-candidate >/dev/null 2>&1 || true
-docker run -d --name extractpdf4j-candidate --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m,mode=1777 --cap-drop ALL --security-opt no-new-privileges --memory=2g --cpus=1 --pids-limit=256 \
+docker run -d --name extractpdf4j-candidate --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,size=192m,mode=1777 --cap-drop ALL --security-opt no-new-privileges --memory=2g --cpus=1 --pids-limit=256 \
   -p 127.0.0.1:18080:8080 -e "ALLOWED_ORIGINS=$origins" \
   --label "org.opencontainers.image.revision=$release" "extractpdf4j-api:$release" >/dev/null
 cleanup_candidate() { docker rm -f extractpdf4j-candidate >/dev/null 2>&1 || true; }
@@ -83,7 +83,7 @@ on_exit() {
   fi
 }
 trap on_exit EXIT
-if ! docker run -d --name extractpdf4j-api --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m,mode=1777 --cap-drop ALL --security-opt no-new-privileges --restart unless-stopped --memory=2g --cpus=1 --pids-limit=256 \
+if ! docker run -d --name extractpdf4j-api --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,size=192m,mode=1777 --cap-drop ALL --security-opt no-new-privileges --restart unless-stopped --memory=2g --cpus=1 --pids-limit=256 \
   -p 127.0.0.1:8080:8080 -e "ALLOWED_ORIGINS=$origins" \
   --label "org.opencontainers.image.revision=$release" "extractpdf4j-api:$release" >/dev/null; then
   exit 1

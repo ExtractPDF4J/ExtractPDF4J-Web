@@ -40,7 +40,7 @@ jobs:
       - name: Start restricted 700 MiB Oracle-style runtime
         run: |
           docker run -d --name epdf-demo-candidate --memory=700m --cpus=1 --pids-limit=256 \
-            --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m,mode=1777 --cap-drop ALL --security-opt no-new-privileges \
+            --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,size=192m,mode=1777 --cap-drop ALL --security-opt no-new-privileges \
             -p 127.0.0.1:18881:8080 \
             -e 'JAVA_TOOL_OPTIONS=-Xms32m -Xmx128m -XX:MaxDirectMemorySize=32m -XX:ReservedCodeCacheSize=48m -XX:ActiveProcessorCount=1 -Xss512k -Djava.awt.headless=true' \
             -e WORKER_HEAP=256m -e MAX_PDF_PAGES=2 -e MAX_UPLOAD_SIZE=5MB -e MAX_REQUEST_SIZE=6MB -e OCR_DPI=200 \
@@ -57,6 +57,7 @@ jobs:
           verify_unified_ocr http://127.0.0.1:18881
           for sample in statement invoice scanned; do
             case $sample in statement) mode=STREAM;; invoice) mode=LATTICE;; scanned) mode=OCRSTREAM;; esac
+            echo "Runtime smoke: $sample ($mode)"
             curl --fail --silent --show-error --max-time 190 -H 'Content-Type: application/json' \
               -d "{\"sample\":\"$sample\",\"mode\":\"$mode\"}" http://127.0.0.1:18881/api/v1/extract |
               python3 -c 'import json,sys; assert json.load(sys.stdin)["tables"]'
