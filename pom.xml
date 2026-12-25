@@ -13,7 +13,7 @@
   <name>ExtractPDF4J Web API</name>
   <properties>
     <java.version>21</java.version>
-    <extractpdf4j.version>2.3.2</extractpdf4j.version>
+    <extractpdf4j.version>2.4.0</extractpdf4j.version>
     <tomcat.version>11.0.29</tomcat.version>
   </properties>
   <dependencies>

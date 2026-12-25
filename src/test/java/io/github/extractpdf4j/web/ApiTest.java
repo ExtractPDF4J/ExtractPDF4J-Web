@@ -39,7 +39,7 @@ class ApiTest {
   @Test
   void healthAndCatalog() throws Exception {
     assertEquals(200, request("/health", "GET", null, null).statusCode());
-    assertTrue(request("/health", "GET", null, null).body().contains("2.3.2"));
+    assertTrue(request("/health", "GET", null, null).body().contains("2.4.0"));
     assertTrue(request("/modes", "GET", null, null).body().contains("OCRSTREAM"));
     assertEquals(200, request("/samples", "GET", null, null).statusCode());
     assertEquals(404, request("/samples/missing/pdf", "GET", null, null).statusCode());
@@ -151,7 +151,7 @@ class ApiTest {
     try (var input = getClass().getResourceAsStream("/samples/fictional-nzd-statement.pdf")) {
       assertNotNull(input);
       var result = service.extract(input.readAllBytes(), Mode.STREAM, null);
-      assertEquals("2.3.2", result.libraryVersion());
+      assertEquals("2.4.0", result.libraryVersion());
       assertEquals(1, result.tables().size());
       var table = result.tables().getFirst();
       assertEquals(5, table.columns().size());
@@ -168,7 +168,7 @@ class ApiTest {
     var sample = catalog.find(id);
     var result = service.extract(catalog.pdf(sample), sample.mode(), sample);
     assertEquals(tables, result.tables().size());
-    assertEquals("2.3.2", result.libraryVersion());
+    assertEquals("2.4.0", result.libraryVersion());
     for (int i = 0; i < tables; i++) {
       try (var in = getClass().getResourceAsStream("/expected/" + id + "-" + (i + 1) + ".csv")) {
         assertNotNull(in);
