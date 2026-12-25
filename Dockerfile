@@ -5,8 +5,8 @@ RUN mvn -B -q dependency:go-offline
 COPY src src
 RUN mvn -B -q -DskipTests package
 
-FROM debian:trixie-slim
-RUN apt-get update && apt-get install -y --no-install-recommends openjdk-21-jre-headless tesseract-ocr tesseract-ocr-eng libgomp1 libglib2.0-0 ca-certificates && rm -rf /var/lib/apt/lists/* && useradd --create-home --uid 10001 app
+FROM eclipse-temurin:21-jre-noble
+RUN apt-get update && apt-get install -y --only-upgrade login passwd && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd libgomp1 libglib2.0-0t64 fonts-dejavu-core ca-certificates && rm -rf /var/lib/apt/lists/* && useradd --create-home --uid 10001 app
 WORKDIR /app
 COPY --from=build --chown=app:app /build/target/app.jar /app/app.jar
 USER app

@@ -1,0 +1,99 @@
+name: OCR demo runtime acceptance
+on:
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: demo-runtime-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Read pinned candidate
+        id: core
+        run: |
+          revision=$(cat core-revision.txt)
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: ExtractPDF4J/ExtractPDF4J
+          ref: ${{ steps.core.outputs.revision }}
+          path: pinned-core
+      - name: Build the pinned candidate and actual runtime image
+        run: |
+          mvn -B -f pinned-core/pom.xml -pl extractpdf4j-core -am install -DskipTests -Dmaven.javadoc.skip=true -Dmaven.source.skip=true
+          mvn -B -DskipTests package
+          mkdir -p bundle acceptance
+          cp target/app.jar bundle/app.jar
+          cp deploy/Dockerfile.runtime bundle/
+          docker build -f bundle/Dockerfile.runtime -t extractpdf4j-web:acceptance bundle
+      - name: Start restricted 700 MiB Oracle-style runtime
+        run: |
+          docker run -d --name epdf-demo-candidate --memory=700m --cpus=1 --pids-limit=256 \
+            --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,size=192m,mode=1777 --cap-drop ALL --security-opt no-new-privileges \
+            -p 127.0.0.1:18881:8080 \
+            -e 'JAVA_TOOL_OPTIONS=-Xms32m -Xmx128m -XX:MaxDirectMemorySize=32m -XX:ReservedCodeCacheSize=48m -XX:ActiveProcessorCount=1 -Xss512k -Djava.awt.headless=true' \
+            -e WORKER_HEAP=256m -e MAX_PDF_PAGES=2 -e MAX_UPLOAD_SIZE=5MB -e MAX_REQUEST_SIZE=6MB -e OCR_DPI=200 \
+            extractpdf4j-web:acceptance
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent --max-time 3 http://127.0.0.1:18881/api/v1/health; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - name: Actual unified OCR in this runtime and resource check
+        run: |
+          set -euo pipefail
+          source deploy/remote-deploy-verify.sh
+          verify_unified_ocr http://127.0.0.1:18881
+          for sample in statement invoice scanned; do
+            case $sample in statement) mode=STREAM;; invoice) mode=LATTICE;; scanned) mode=OCRSTREAM;; esac
+            echo "Runtime smoke: $sample ($mode)"
+            curl --fail --silent --show-error --max-time 190 -H 'Content-Type: application/json' \
+              -d "{\"sample\":\"$sample\",\"mode\":\"$mode\"}" http://127.0.0.1:18881/api/v1/extract |
+              python3 -c 'import json,sys; assert json.load(sys.stdin)["tables"]'
+          done
+          docker stats --no-stream --format '{{json .}}' epdf-demo-candidate | tee acceptance/runtime-stats.jsonl
+          test "$(docker inspect --format '{{.State.OOMKilled}}' epdf-demo-candidate)" = false
+      - name: Scan the exact demo image and generate SBOM
+        env:
+          TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+        run: |
+          mkdir -p "$RUNNER_TEMP/trivy-cache"
+          docker save extractpdf4j-web:acceptance -o "$RUNNER_TEMP/demo-image.tar"
+          docker run --rm -v "$RUNNER_TEMP/demo-image.tar:/image.tar:ro" \
+            -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" -v "$PWD/acceptance:/out" \
+            "$TRIVY_IMAGE" image --input /image.tar --scanners vuln --format json --output /out/vulnerabilities.json
+          docker run --rm -v "$RUNNER_TEMP/demo-image.tar:/image.tar:ro" \
+            -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" -v "$PWD/acceptance:/out" \
+            "$TRIVY_IMAGE" image --input /image.tar --format cyclonedx --output /out/sbom.cdx.json
+          python3 - <<'PY'
+          import json
+          report=json.load(open("acceptance/vulnerabilities.json"))
+          severe=[v for r in report.get("Results",[]) for v in r.get("Vulnerabilities",[]) if v.get("Severity") in {"HIGH","CRITICAL"}]
+          fixable=[v for v in severe if v.get("FixedVersion")]
+          for v in severe: print(v.get("VulnerabilityID"),v.get("PkgName"),v.get("InstalledVersion"),v.get("FixedVersion"))
+          print(f"High/critical findings: {len(severe)}; fixable: {len(fixable)}")
+          if severe: raise SystemExit("High/critical vulnerabilities require remediation or explicit independent risk acceptance")
+          PY
+      - name: Collect logs and remove test container
+        if: always()
+        run: |
+          mkdir -p acceptance
+          docker logs epdf-demo-candidate > acceptance/container.log 2>&1 || true
+          docker rm -f epdf-demo-candidate || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: demo-runtime-acceptance
+          path: acceptance/
+          retention-days: 14

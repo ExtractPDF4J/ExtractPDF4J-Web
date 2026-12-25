@@ -28,12 +28,13 @@ public class ExtractionController {
 
   @GetMapping("/health")
   public Map<String, Object> health() {
-    return Map.of("status", "ok", "libraryVersion", LibraryVersion.current(), "uploadsEnabled", uploads);
+    return Map.of("status", "ok", "libraryVersion", LibraryVersion.current(), "uploadsEnabled", uploads, "unifiedOcrEnabled", UnifiedOcrSupport.available());
   }
 
   @GetMapping("/modes")
   public List<Mode> modes() {
-    return List.of(Mode.values());
+    return java.util.Arrays.stream(Mode.values())
+        .filter(m -> m != Mode.OCR || UnifiedOcrSupport.available()).toList();
   }
 
   @GetMapping("/samples")
@@ -69,11 +70,15 @@ public class ExtractionController {
   }
 
   private Mode mode(String value) {
+    Mode requested;
     try {
-      return Mode.valueOf(value.toUpperCase(java.util.Locale.ROOT));
-    } catch (Exception e) {
+      requested = Mode.valueOf(value.toUpperCase(java.util.Locale.ROOT));
+    } catch (IllegalArgumentException e) {
       throw new ApiException(
-          400, "Unknown extraction mode. Use STREAM, LATTICE, OCRSTREAM or HYBRID.");
+          400, "Unknown extraction mode. Use STREAM, LATTICE, OCRSTREAM, HYBRID or OCR.");
     }
+    if (requested == Mode.OCR && !UnifiedOcrSupport.available())
+      throw new ApiException(503, "Intelligent OCR is not available on this deployment.");
+    return requested;
   }
 }

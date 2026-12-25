@@ -18,7 +18,7 @@ public class ApiErrors {
 
   @ExceptionHandler(MaxUploadSizeExceededException.class)
   ResponseEntity<?> large(Exception e) {
-    return ResponseEntity.status(413).body(Map.of("error", "Choose a PDF smaller than 20 MiB."));
+    return ResponseEntity.status(413).body(Map.of("error", "Choose a document smaller than 20 MiB."));
   }
 
   @ExceptionHandler({
@@ -29,7 +29,7 @@ public class ApiErrors {
   ResponseEntity<?> invalid(Exception e) {
     return ResponseEntity.badRequest()
         .body(
-            Map.of("error", "Invalid request. Supply a sample and mode, or a PDF multipart file."));
+            Map.of("error", "Invalid request. Supply a sample and mode, or a supported multipart file."));
   }
 
   @ExceptionHandler(Exception.class)

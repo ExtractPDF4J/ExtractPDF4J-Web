@@ -30,25 +30,29 @@ public class ExtractionService {
 
   public Extraction extract(byte[] data, Mode mode, Sample sample) throws IOException {
     if (data.length == 0 || data.length > 20 * 1024 * 1024)
-      throw new ApiException(413, "Choose a PDF between 1 byte and 20 MiB.");
-    if (data.length < 5
-        || !new String(data, 0, 5, java.nio.charset.StandardCharsets.US_ASCII).equals("%PDF-"))
-      throw new ApiException(400, "Choose a valid PDF file.");
+      throw new ApiException(413, "Choose a document between 1 byte and 20 MiB.");
+    if (mode == Mode.OCR && !UnifiedOcrSupport.available())
+      throw new ApiException(503, "Intelligent OCR is not available on this deployment.");
+    String extension = extension(data, mode);
     if (!slot.tryAcquire())
       throw new ApiException(429, "Another extraction is running. Please try again shortly.");
     Path dir = null;
     Process process = null;
+    Set<ProcessHandle> descendants = new HashSet<>();
     try {
       dir = Files.createTempDirectory("extractpdf4j-");
-      Path input = dir.resolve("input.pdf"), output = dir.resolve("output.json");
+      Path input = dir.resolve("input" + extension), output = dir.resolve("output.json");
       Files.write(input, data);
       List<String> cmd =
           new ArrayList<>(
               List.of(
                   Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                   "-Xmx" + heap,
+                  "-XX:ActiveProcessorCount=2",
                   "-Djava.awt.headless=true",
                   "-Djava.io.tmpdir=" + dir,
+                  "-Duser.home=" + dir,
+                  "-Dorg.bytedeco.javacpp.cachedir=" + dir.resolve("javacpp-cache"),
                   "-Docr=cli"));
       java.io.File source = new ApplicationHome(Application.class).getSource();
       if (source != null && source.isFile() && source.getName().endsWith(".jar"))
@@ -79,11 +83,20 @@ public class ExtractionService {
               .redirectOutput(ProcessBuilder.Redirect.DISCARD)
               .redirectError(ProcessBuilder.Redirect.DISCARD)
               .start();
-      if (!process.waitFor(timeout, TimeUnit.SECONDS))
-        throw new ApiException(504, "Extraction timed out. Try a smaller PDF or another mode.");
-      if (process.exitValue() != 0 || !Files.isRegularFile(output))
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeout);
+      while (process.isAlive()) {
+        process.descendants().forEach(descendants::add);
+        long left = deadline - System.nanoTime();
+        if (left <= 0) throw new ApiException(504, "Extraction timed out. Try a smaller document.");
+        process.waitFor(Math.min(left, TimeUnit.MILLISECONDS.toNanos(100)), TimeUnit.NANOSECONDS);
+      }
+      if (timeout <= 0) throw new ApiException(504, "Extraction timed out. Try a smaller document.");
+      if (process.exitValue() != 0 || !Files.isRegularFile(output)) {
+        org.slf4j.LoggerFactory.getLogger(ExtractionService.class)
+            .warn("Extraction worker failed: mode={}, exit={}", mode, process.exitValue());
         throw new ApiException(
-            422, "Unable to extract this PDF. Try another mode or a smaller document.");
+            422, "Unable to extract this document. Try another mode or a smaller document.");
+      }
       if (Files.size(output) > 10 * 1024 * 1024)
         throw new ApiException(422, "The result is too large. Try a smaller document.");
       var tree = mapper.readTree(output.toFile());
@@ -94,7 +107,8 @@ public class ExtractionService {
       throw new ApiException(503, "Extraction was interrupted. Please retry.");
     } finally {
       if (process != null) {
-        process.descendants().forEach(p -> p.destroyForcibly());
+        process.descendants().forEach(descendants::add);
+        descendants.forEach(p -> { if (p.isAlive()) p.destroyForcibly(); });
         if (process.isAlive()) process.destroyForcibly();
         try {
           process.waitFor(5, TimeUnit.SECONDS);
@@ -111,6 +125,17 @@ public class ExtractionService {
         }
       else slot.release();
     }
+  }
+
+  private static String extension(byte[] data, Mode mode) {
+    if (data.length >= 5 && new String(data, 0, 5, java.nio.charset.StandardCharsets.US_ASCII).equals("%PDF-"))
+      return ".pdf";
+    if (mode == Mode.OCR) {
+      byte[] png = {(byte)137,80,78,71,13,10,26,10};
+      if (data.length >= 8 && Arrays.equals(data, 0, 8, png, 0, 8)) return ".png";
+      if (data.length >= 3 && (data[0]&255)==255 && (data[1]&255)==216 && (data[2]&255)==255) return ".jpg";
+    }
+    throw new ApiException(400, mode == Mode.OCR ? "Choose a valid PDF, PNG or JPEG." : "Choose a valid PDF file.");
   }
 
   private static String absoluteClasspath(String cp) {

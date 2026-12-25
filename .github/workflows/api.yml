@@ -17,12 +17,26 @@ jobs:
       - name: Install Java, Maven and matching OCR runtime
         run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3 maven openjdk-21-jdk-headless tesseract-ocr tesseract-ocr-eng libgomp1 libglib2.0-0
       - uses: actions/checkout@v4
+      - name: Read pinned source revision
+        id: core
+        shell: bash
+        run: |
+          revision=$(cat core-revision.txt)
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: ExtractPDF4J/ExtractPDF4J
+          ref: ${{ steps.core.outputs.revision }}
+          path: pinned-core
+      - name: Install pinned OCR candidate
+        run: mvn -B -f pinned-core/pom.xml -pl extractpdf4j-core -am install -DskipTests -Dmaven.javadoc.skip=true -Dmaven.source.skip=true
       - name: Validate deployment shell scripts
         run: |
           for script in deploy/*.sh; do bash -n "$script"; done
       - name: Test SSH deployment validation and cleanup
         run: python3 -m unittest discover -s deploy/tests -v
-      - run: mvn -B verify
+      - run: mvn -B verify -Dextractpdf4j.requireUnified=true
 
   deploy:
     needs: test
@@ -38,8 +52,22 @@ jobs:
       - name: Install build and SSH tools
         run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3 maven openjdk-21-jdk-headless tesseract-ocr tesseract-ocr-eng libgomp1 libglib2.0-0 openssh-client curl tar gzip
       - uses: actions/checkout@v4
+      - name: Read pinned source revision
+        id: core
+        shell: bash
+        run: |
+          revision=$(cat core-revision.txt)
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: ExtractPDF4J/ExtractPDF4J
+          ref: ${{ steps.core.outputs.revision }}
+          path: pinned-core
+      - name: Install pinned OCR candidate
+        run: mvn -B -f pinned-core/pom.xml -pl extractpdf4j-core -am install -DskipTests -Dmaven.javadoc.skip=true -Dmaven.source.skip=true
       - name: Build and verify the exact JAR being deployed
-        run: mvn -B verify
+        run: mvn -B verify -Dextractpdf4j.requireUnified=true
       - name: Package deployment bundle locally
         run: |
           mkdir bundle

@@ -39,10 +39,38 @@ class ApiTest {
   @Test
   void healthAndCatalog() throws Exception {
     assertEquals(200, request("/health", "GET", null, null).statusCode());
-    assertTrue(request("/health", "GET", null, null).body().contains("2.3.2"));
+    assertTrue(request("/health", "GET", null, null).body().contains("2.4.0"));
     assertTrue(request("/modes", "GET", null, null).body().contains("OCRSTREAM"));
     assertEquals(200, request("/samples", "GET", null, null).statusCode());
     assertEquals(404, request("/samples/missing/pdf", "GET", null, null).statusCode());
+  }
+
+  @Test
+  void unifiedOcrCapabilityAndRealExtraction() throws Exception {
+    boolean available = UnifiedOcrSupport.available();
+    if (Boolean.getBoolean("extractpdf4j.requireUnified")) assertTrue(available);
+    var modes = request("/modes", "GET", null, null);
+    assertEquals(available, modes.body().contains("\"OCR\""));
+    assertEquals("no-store", modes.headers().firstValue("Cache-Control").orElse(""));
+    var result = request("/extract", "POST", "{\"sample\":\"scanned\",\"mode\":\"OCR\"}", null);
+    assertEquals(available ? 200 : 503, result.statusCode(), result.body());
+    if (available) {
+      var doc = new tools.jackson.databind.json.JsonMapper().readTree(result.body()).get("document");
+      assertNotNull(doc);
+      assertFalse(doc.get("text").asText().isBlank());
+      assertFalse(doc.get("pages").isEmpty());
+      var img = new java.awt.image.BufferedImage(900, 500, java.awt.image.BufferedImage.TYPE_INT_RGB);
+      var g = img.createGraphics();
+      g.setColor(java.awt.Color.WHITE); g.fillRect(0,0,900,500);
+      g.setColor(java.awt.Color.BLACK); g.setFont(new java.awt.Font("SansSerif", 0, 36));
+      g.drawString("Invoice number: TEST-7319", 40, 80);
+      g.drawString("Total: $27.50", 40, 145); g.dispose();
+      var bytes = new java.io.ByteArrayOutputStream();
+      javax.imageio.ImageIO.write(img, "png", bytes);
+      var parsed = service.extract(bytes.toByteArray(), Mode.OCR, null);
+      assertTrue(parsed.document().get("text").asText().contains("TEST-7319"));
+      assertEquals(400, assertThrows(ApiException.class, () -> service.extract(bytes.toByteArray(), Mode.STREAM, null)).status);
+    }
   }
 
   @Test
@@ -123,7 +151,7 @@ class ApiTest {
     try (var input = getClass().getResourceAsStream("/samples/fictional-nzd-statement.pdf")) {
       assertNotNull(input);
       var result = service.extract(input.readAllBytes(), Mode.STREAM, null);
-      assertEquals("2.3.2", result.libraryVersion());
+      assertEquals("2.4.0", result.libraryVersion());
       assertEquals(1, result.tables().size());
       var table = result.tables().getFirst();
       assertEquals(5, table.columns().size());
@@ -140,7 +168,7 @@ class ApiTest {
     var sample = catalog.find(id);
     var result = service.extract(catalog.pdf(sample), sample.mode(), sample);
     assertEquals(tables, result.tables().size());
-    assertEquals("2.3.2", result.libraryVersion());
+    assertEquals("2.4.0", result.libraryVersion());
     for (int i = 0; i < tables; i++) {
       try (var in = getClass().getResourceAsStream("/expected/" + id + "-" + (i + 1) + ".csv")) {
         assertNotNull(in);

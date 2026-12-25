@@ -9,10 +9,11 @@ origins=${3:-https://extractpdf4j.github.io}
 [[ "$origins" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?(,https://[a-zA-Z0-9.-]+(:[0-9]+)?)*$ ]] || exit 2
 cd "$(dirname "$(realpath "$0")")"
 source ./container-engine.sh
+source ./remote-deploy-verify.sh
 if [[ $(awk '/MemTotal/ {print $2}' /proc/meminfo) -lt 4000000 ]]; then
   exec bash ./remote-deploy-small.sh "$release" "$domain" "$origins"
 fi
-for tool in docker curl flock; do command -v "$tool" >/dev/null; done
+for tool in docker curl flock python3; do command -v "$tool" >/dev/null; done
 [[ -d /opt/extractpdf4j && -w /opt/extractpdf4j ]] || { echo 'Run bootstrap-ubuntu.sh first.'; exit 1; }
 exec 9>/opt/extractpdf4j/deploy.lock
 flock -n 9 || { echo 'Another deployment is running.'; exit 1; }
@@ -23,7 +24,7 @@ sha256sum -c app.jar.sha256
 docker build -f Dockerfile.runtime -t "extractpdf4j-api:$release" .
 # Start on a separate loopback port. The running API stays up during validation.
 docker rm -f extractpdf4j-candidate >/dev/null 2>&1 || true
-docker run -d --name extractpdf4j-candidate --memory=2g --cpus=1 --pids-limit=256 \
+docker run -d --name extractpdf4j-candidate --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,size=192m,mode=1777 --cap-drop ALL --security-opt no-new-privileges --memory=2g --cpus=1 --pids-limit=256 \
   -p 127.0.0.1:18080:8080 -e "ALLOWED_ORIGINS=$origins" \
   --label "org.opencontainers.image.revision=$release" "extractpdf4j-api:$release" >/dev/null
 cleanup_candidate() { docker rm -f extractpdf4j-candidate >/dev/null 2>&1 || true; }
@@ -49,6 +50,7 @@ for sample in statement invoice scanned; do
   grep -Eq '"tables"[[:space:]]*:[[:space:]]*\[[[:space:]]*\{' "$sample-result.json" || { echo "No tables returned for $sample"; exit 1; }
   rm "$sample-result.json"
 done
+verify_unified_ocr http://127.0.0.1:18080 || { echo "Candidate OCR failed; existing deployment retained."; exit 1; }
 cleanup_candidate
 trap - EXIT
 # Snapshot the current proxy config for this deployment only.
@@ -81,7 +83,7 @@ on_exit() {
   fi
 }
 trap on_exit EXIT
-if ! docker run -d --name extractpdf4j-api --restart unless-stopped --memory=2g --cpus=1 --pids-limit=256 \
+if ! docker run -d --name extractpdf4j-api --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,size=192m,mode=1777 --cap-drop ALL --security-opt no-new-privileges --restart unless-stopped --memory=2g --cpus=1 --pids-limit=256 \
   -p 127.0.0.1:8080:8080 -e "ALLOWED_ORIGINS=$origins" \
   --label "org.opencontainers.image.revision=$release" "extractpdf4j-api:$release" >/dev/null; then
   exit 1
@@ -104,6 +106,7 @@ fi
 if ! curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 5 --max-time 10 "https://$domain/api/v1/health" >/dev/null; then
   echo 'Public HTTPS check failed.'; exit 1
 fi
+verify_unified_ocr "https://$domain" || { echo "Public HTTPS OCR verification failed."; exit 1; }
 printf '%s\n' "$release" > /opt/extractpdf4j/current-release
 trap - EXIT
 # Delete older application images while retaining the active and rollback images.
