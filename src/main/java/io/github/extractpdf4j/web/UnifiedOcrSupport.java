@@ -22,6 +22,8 @@ final class UnifiedOcrSupport {
       p.getConstructor(String.class);
       p.getMethod("parseDocument");
       p.getMethod("dpi", float.class);
+      p.getMethod("renderSubsampling", boolean.class);
+      p.getMethod("adaptivePreparation", boolean.class, boolean.class);
       p.getMethod("maxPages", int.class);
       p.getMethod("maxDocumentPixels", long.class);
       p.getMethod("maxDocumentTokens", int.class);
@@ -37,6 +39,10 @@ final class UnifiedOcrSupport {
     Class<?> type = parser();
     Object parser = type.getConstructor(String.class).newInstance(file.toString());
     type.getMethod("dpi", float.class).invoke(parser, dpi);
+    type.getMethod("renderSubsampling", boolean.class).invoke(parser, true);
+    // Only edge-supported photo boundaries are corrected. Ordinary scans
+    // keep their original geometry; no separate orientation probe is enabled.
+    type.getMethod("adaptivePreparation", boolean.class, boolean.class).invoke(parser, true, false);
     type.getMethod("maxPages", int.class).invoke(parser, maxPages);
     type.getMethod("maxDocumentPixels", long.class).invoke(parser, 24_000_000L);
     type.getMethod("maxDocumentTokens", int.class).invoke(parser, 20_000);

@@ -76,6 +76,113 @@ class ApiTest {
   }
 
   @Test
+  void highResolutionImageOnlyPdfWorksIn256MiBWorker() throws Exception {
+    if (!UnifiedOcrSupport.available()) return;
+    try (var pdf = new org.apache.pdfbox.pdmodel.PDDocument();
+         var bytes = new ByteArrayOutputStream()) {
+      // Physical page size is ordinary, but each source JPEG has almost 35 million pixels.
+      // Generate the fixture at test time rather than shipping large binary documents.
+      for (String reference : List.of("TEST-SCAN-1042", "TEST-SCAN-9876")) {
+        var image = new java.awt.image.BufferedImage(4950, 7050, java.awt.image.BufferedImage.TYPE_3BYTE_BGR);
+        var graphics = image.createGraphics();
+        try {
+          graphics.setColor(java.awt.Color.WHITE);
+          graphics.fillRect(0, 0, image.getWidth(), image.getHeight());
+          graphics.setColor(java.awt.Color.BLACK);
+          graphics.setFont(new java.awt.Font("SansSerif", java.awt.Font.PLAIN, 160));
+          graphics.drawString("FICTIONAL QA DOCUMENT", 350, 600);
+          graphics.drawString("Reference: " + reference, 350, 1000);
+          graphics.drawString("Total: NZD 57.50", 350, 1400);
+        } finally {
+          graphics.dispose();
+        }
+        try {
+          var page = new org.apache.pdfbox.pdmodel.PDPage(
+              new org.apache.pdfbox.pdmodel.common.PDRectangle(594, 846));
+          pdf.addPage(page);
+          var jpeg = org.apache.pdfbox.pdmodel.graphics.image.JPEGFactory.createFromImage(pdf, image);
+          try (var content = new org.apache.pdfbox.pdmodel.PDPageContentStream(pdf, page)) {
+            content.drawImage(jpeg, 0, 0, 594, 846);
+          }
+        } finally {
+          image.flush();
+        }
+      }
+      pdf.save(bytes);
+      assertTrue(bytes.size() < 5 * 1024 * 1024);
+      var constrained = new ExtractionService(180, 2, "256m");
+      var result = constrained.extract(bytes.toByteArray(), Mode.OCR, null);
+      var pages = result.document().get("pages");
+      assertEquals(2, pages.size());
+      assertTrue(pages.get(0).get("text").asText().contains("TEST-SCAN-1042"), pages.get(0).get("text").asText());
+      assertTrue(pages.get(1).get("text").asText().contains("TEST-SCAN-9876"), pages.get(1).get("text").asText());
+    }
+  }
+
+  @Test
+  void photographedMedicalReceiptRetainsLabelsItemsAndValuesIn256MiBWorker() throws Exception {
+    if (!UnifiedOcrSupport.available()) return;
+    // Exact fictional image-only, shadowed perspective receipt reported by the maintainer.
+    // Test resources are not included in the packaged runtime.
+    try (var input = getClass().getResourceAsStream("/samples/fictional-gp-phone-scan.pdf")) {
+      assertNotNull(input);
+      var constrained = new ExtractionService(180, 2, "256m");
+      var result = constrained.extract(input.readAllBytes(), Mode.OCR, null);
+      var document = result.document();
+      assertEquals("MEDICAL_RECEIPT", document.get("documentType").asText());
+      var page = document.get("pages").get(0);
+      var fields = new LinkedHashMap<String,String>();
+      var labels = new LinkedHashMap<String,String>();
+      for (var field : page.get("fields")) {
+        assertNull(fields.put(field.get("key").asText(), field.get("value").asText()));
+        labels.put(field.get("key").asText(), field.get("label").asText());
+        assertFalse(field.get("tokenIndices").isEmpty());
+        var box = field.get("sourceBox");
+        assertTrue(box.get(0).asDouble() >= 0 && box.get(1).asDouble() >= 0);
+        assertTrue(box.get(0).asDouble() + box.get(2).asDouble() <= 615);
+        assertTrue(box.get(1).asDouble() + box.get(3).asDouble() <= 823);
+      }
+      assertEquals(Map.of("receipt_number","TEST-GP-1042","patient_name","SAMPLE PATIENT",
+          "consultation_date","29/12/2026","payment_currency","NZD","payment_method","CARD",
+          "amount_paid","NZD 57.50","amount_due","NZD 0.00"),fields);
+      assertEquals(Map.of("receipt_number","Receipt number","patient_name","Patient",
+          "consultation_date","Visit date","payment_currency","Currency","payment_method","Payment method",
+          "amount_paid","Total paid","amount_due","Balance due"),labels);
+      String text = page.get("text").asText();
+      for (String line : List.of("Receipt number: TEST-GP-1042","Patient: SAMPLE PATIENT",
+          "Visit date: 29/12/2026","Currency: NZD","Payment method: CARD",
+          "GP consultation\t50.00","Administration\t7.50","Total paid: NZD 57.50","Balance due: NZD 0.00")) {
+        assertTrue(text.contains(line), text);
+      }
+      assertEquals(1, result.tables().size());
+      assertEquals(List.of(List.of("Description","Amount"),List.of("GP consultation","50.00"),
+          List.of("Administration","7.50")),result.tables().getFirst().rows());
+      // Records retain the original cell evidence and are review-required
+      // because the table is reconstructed from alignment, not printed gridlines.
+      var records = page.get("records");
+      assertEquals(2, records.size());
+      assertEquals("RECEIPT_LINE", records.get(0).get("kind").asText());
+      assertEquals("GP consultation", records.get(0).get("values").get("description").get("text").asText());
+      assertEquals("50.00", records.get(0).get("values").get("amount").get("text").asText());
+      assertEquals("Administration", records.get(1).get("values").get("description").get("text").asText());
+      assertEquals("7.50", records.get(1).get("values").get("amount").get("text").asText());
+      assertTrue(records.get(0).get("requiresReview").asBoolean());
+      assertTrue(records.get(1).get("requiresReview").asBoolean());
+      assertEquals(new java.math.BigDecimal("57.50"),
+          new java.math.BigDecimal(records.get(0).get("values").get("amount").get("text").asText())
+              .add(new java.math.BigDecimal(records.get(1).get("values").get("amount").get("text").asText())));
+    }
+  }
+
+  @Test
+  void memoryFailureClassificationDoesNotExposeDocumentContent() {
+    assertTrue(ExtractionWorker.isMemoryFailure(new OutOfMemoryError()));
+    assertTrue(ExtractionWorker.isMemoryFailure(
+        new java.lang.reflect.InvocationTargetException(new OutOfMemoryError())));
+    assertFalse(ExtractionWorker.isMemoryFailure(new IOException("private text")));
+  }
+
+  @Test
   void reportsEmptyPagesWithoutCallingThemBlank() throws Exception {
     if (!UnifiedOcrSupport.available()) return;
     try (var pdf = new org.apache.pdfbox.pdmodel.PDDocument();
