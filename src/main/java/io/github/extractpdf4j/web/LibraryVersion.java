@@ -11,6 +11,16 @@ final class LibraryVersion {
 
   static String current() { return VERSION; }
 
+  static String sourceRevision() {
+    try (var input = LibraryVersion.class.getResourceAsStream("/core-revision.txt")) {
+      if (input == null) return "unknown";
+      String value = new String(input.readAllBytes(), java.nio.charset.StandardCharsets.US_ASCII).strip();
+      return value.matches("[0-9a-f]{40}") ? value : "unknown";
+    } catch (IOException e) {
+      return "unknown";
+    }
+  }
+
   private static String read() {
     String resource = "/META-INF/maven/io.github.extractpdf4j/extractpdf4j-core/pom.properties";
     try (var input = LibraryVersion.class.getResourceAsStream(resource)) {
