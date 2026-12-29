@@ -11,7 +11,11 @@ Backend for the [React demo](https://github.com/ExtractPDF4J/ExtractPDF4J-WebRea
 Install JDK 21, Maven 3.9+, and Tesseract with English language data. On Debian/Ubuntu, Tesseract is available as `tesseract-ocr tesseract-ocr-eng`.
 
 ```sh
-mvn verify
+# Build the exact source revision before Maven Central publication.
+git clone https://github.com/ExtractPDF4J/ExtractPDF4J.git pinned-core
+git -C pinned-core checkout --detach "$(cat core-revision.txt)"
+mvn -B -s .mvn/central-settings.xml -f pinned-core/pom.xml -pl extractpdf4j-core -am install -DskipTests -Dmaven.javadoc.skip=true -Dmaven.source.skip=true
+mvn -B -s .mvn/central-settings.xml verify -Dextractpdf4j.requireUnified=true
 java -jar target/app.jar
 ```
 
@@ -21,13 +25,13 @@ The API listens on port 8080. No API key is embedded in the React app. The publi
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/v1/health` | API availability, library version and upload capability |
+| GET | `/api/v1/health` | API availability, library version, pinned core revision and upload capability |
 | GET | `/actuator/health` | Spring Boot health check |
-| GET | `/api/v1/modes` | STREAM, LATTICE, OCRSTREAM and HYBRID |
+| GET | `/api/v1/modes` | STREAM, LATTICE, HYBRID, unified OCR (legacy OCRSTREAM remains compatible) |
 | GET | `/api/v1/samples` | Synthetic sample metadata |
 | GET | `/api/v1/samples/{id}/pdf` | Original sample PDF |
 | POST | `/api/v1/extract` | Fresh extraction of a synthetic sample |
-| POST | `/api/v1/extract/upload` | Fresh extraction of a multipart PDF upload |
+| POST | `/api/v1/extract/upload` | Fresh extraction of a multipart PDF upload (PNG/JPEG in OCR mode) |
 
 ```sh
 curl http://localhost:8080/api/v1/health
@@ -40,7 +44,7 @@ curl -X POST http://localhost:8080/api/v1/extract/upload \
 
 Sample IDs: `statement` (STREAM), `invoice` (LATTICE), `scanned` (OCRSTREAM). Omit `mode` for a sample's suggested mode. Uploaded files default to STREAM. HYBRID is also available.
 
-Responses contain `tables`, `seconds`, `mode`, `source` and `libraryVersion`. Each table contains `filename`, `columns`, `rows`, `csv` and `headerSource`. `csv` is the library's original CSV; the UI downloads it locally. Uploaded documents retain all extracted rows and receive generic display headings. Sample display headings are documented in the catalog; scanned output does not contain a CSV header.
+Responses contain `tables`, `seconds`, `mode`, `source`, `libraryVersion`, `resultStatus` and `warnings`. Unified OCR also returns the structured `document` (page text, semantic fields and evidence when available). Empty results distinguish no tables from no readable text; they never certify that a source page is blank. Each table contains `filename`, `columns`, `rows`, `csv` and `headerSource`. `csv` is the library's original CSV; the UI downloads it locally. Uploaded documents retain all extracted rows and receive generic display headings. Sample display headings are documented in the catalog; scanned output does not contain a CSV header.
 
 Errors have an `error` message. HTTP statuses: 400 invalid request/mode/file signature, 404 missing sample, 413 oversized input, 422 unreadable/encrypted/over-limit PDF or failed extraction, 429 another extraction is running, 504 extraction timeout. CORS permits only configured browser origins; CORS is not authentication.
 
@@ -131,3 +135,17 @@ Test the fictional NZD upload with STREAM: five columns, 21 rows including the C
 header, closing balance `4,753.20`, and no account metadata/footer in the table.
 The UI will report the actual server version after an explicit extraction.
 The new fixture is test-only and does not change the public sample catalog.
+
+
+## Upgrade an existing direct Oracle Linux 9 systemd deployment
+
+The API build workflow publishes a workflow-run download named
+`oracle-linux9-direct-2.4.0` after the exact pinned core has built, both API test
+profiles pass and the packaged JAR passes its small-heap smoke tests. This is
+not a Maven Central publication. Download the artifact from a successful run,
+extract it, and validate `sha256sum -c SHA256SUMS`. The artifact uses the
+existing Oracle Linux 9 native dependency profile; target-host validation
+is required. It does not enable optional neural-model workers.
+
+For the existing direct JVM/Caddy service, follow [the safe systemd upgrade](deploy/DIRECT.md).
+Do not enable the container deployment flag for this direct JVM installation.

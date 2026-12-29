@@ -23,9 +23,36 @@ public final class Models {
       String csv,
       String headerSource) {}
 
+  public record ExtractionWarning(String code, Integer page, String message) {}
+
   public record Extraction(
       List<TableOutput> tables, double seconds, Mode mode, String source, String libraryVersion,
-      tools.jackson.databind.JsonNode document) {
+      tools.jackson.databind.JsonNode document, String resultStatus, List<ExtractionWarning> warnings) {
+    public Extraction {
+      var observed = new java.util.ArrayList<ExtractionWarning>();
+      boolean hasTables = tables != null && !tables.isEmpty();
+      if (document == null || document.isNull()) {
+        resultStatus = hasTables ? "TABLES_FOUND" : "NO_TABLES";
+        if (!hasTables) observed.add(new ExtractionWarning("NO_TABLES", null,
+            "No tables were detected by this mode. The document may still contain text; try OCR."));
+      } else {
+        boolean hasText = !document.path("text").asText("").isBlank();
+        resultStatus = hasText ? (hasTables ? "TEXT_AND_TABLES" : "TEXT_ONLY")
+            : (hasTables ? "TABLES_ONLY" : "NO_TEXT_OR_TABLES");
+        if (!hasText) observed.add(new ExtractionWarning("NO_TEXT", null,
+            "OCR found no readable text in this document. This is not evidence the document is blank."));
+        for (var page : document.path("pages")) {
+          if (page.path("text").asText("").isBlank())
+            observed.add(new ExtractionWarning("PAGE_NO_TEXT", page.path("page").asInt(),
+                "OCR found no readable text on this page; review the source or improve scan quality."));
+        }
+      }
+      warnings = List.copyOf(observed);
+    }
+    public Extraction(List<TableOutput> tables, double seconds, Mode mode, String source, String libraryVersion,
+                      tools.jackson.databind.JsonNode document) {
+      this(tables, seconds, mode, source, libraryVersion, document, null, List.of());
+    }
     public Extraction(List<TableOutput> tables, double seconds, Mode mode, String source, String libraryVersion) {
       this(tables, seconds, mode, source, libraryVersion, null);
     }

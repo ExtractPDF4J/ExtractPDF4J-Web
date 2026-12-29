@@ -40,6 +40,8 @@ class ApiTest {
   void healthAndCatalog() throws Exception {
     assertEquals(200, request("/health", "GET", null, null).statusCode());
     assertTrue(request("/health", "GET", null, null).body().contains("2.4.0"));
+    assertTrue(LibraryVersion.sourceRevision().matches("[0-9a-f]{40}"));
+    assertTrue(request("/health", "GET", null, null).body().contains(LibraryVersion.sourceRevision()));
     assertTrue(request("/modes", "GET", null, null).body().contains("OCRSTREAM"));
     assertEquals(200, request("/samples", "GET", null, null).statusCode());
     assertEquals(404, request("/samples/missing/pdf", "GET", null, null).statusCode());
@@ -70,6 +72,25 @@ class ApiTest {
       var parsed = service.extract(bytes.toByteArray(), Mode.OCR, null);
       assertTrue(parsed.document().get("text").asText().contains("TEST-7319"));
       assertEquals(400, assertThrows(ApiException.class, () -> service.extract(bytes.toByteArray(), Mode.STREAM, null)).status);
+    }
+  }
+
+  @Test
+  void reportsEmptyPagesWithoutCallingThemBlank() throws Exception {
+    if (!UnifiedOcrSupport.available()) return;
+    try (var pdf = new org.apache.pdfbox.pdmodel.PDDocument();
+         var bytes = new ByteArrayOutputStream()) {
+      pdf.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+      pdf.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+      pdf.save(bytes);
+      var result = service.extract(bytes.toByteArray(), Mode.OCR, null);
+      assertEquals("NO_TEXT_OR_TABLES", result.resultStatus());
+      assertTrue(result.warnings().stream().anyMatch(w -> w.code().equals("NO_TEXT")));
+      assertEquals(List.of(1, 2), result.warnings().stream()
+          .filter(w -> w.code().equals("PAGE_NO_TEXT")).map(ExtractionWarning::page).toList());
+      var legacy = service.extract(bytes.toByteArray(), Mode.STREAM, null);
+      assertEquals("NO_TABLES", legacy.resultStatus());
+      assertTrue(legacy.warnings().stream().noneMatch(w -> w.code().equals("NO_TEXT")));
     }
   }
 

@@ -28,7 +28,7 @@ public class ExtractionController {
 
   @GetMapping("/health")
   public Map<String, Object> health() {
-    return Map.of("status", "ok", "libraryVersion", LibraryVersion.current(), "uploadsEnabled", uploads, "unifiedOcrEnabled", UnifiedOcrSupport.available());
+    return Map.of("status", "ok", "libraryVersion", LibraryVersion.current(), "coreRevision", LibraryVersion.sourceRevision(), "uploadsEnabled", uploads, "unifiedOcrEnabled", UnifiedOcrSupport.available());
   }
 
   @GetMapping("/modes")

@@ -15,8 +15,8 @@ jobs:
     container: debian:trixie-slim
     steps:
       - name: Install Java, Maven and matching OCR runtime
-        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3 maven openjdk-21-jdk-headless tesseract-ocr tesseract-ocr-eng libgomp1 libglib2.0-0
-      - uses: actions/checkout@v4
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3 maven openjdk-21-jdk-headless tesseract-ocr tesseract-ocr-eng libgomp1 libglib2.0-0 curl
+      - uses: actions/checkout@v5
       - name: Read pinned source revision
         id: core
         shell: bash
@@ -24,19 +24,32 @@ jobs:
           revision=$(cat core-revision.txt)
           [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           repository: ExtractPDF4J/ExtractPDF4J
           ref: ${{ steps.core.outputs.revision }}
           path: pinned-core
       - name: Install pinned OCR candidate
-        run: mvn -B -f pinned-core/pom.xml -pl extractpdf4j-core -am install -DskipTests -Dmaven.javadoc.skip=true -Dmaven.source.skip=true
+        run: test "$(git -C pinned-core rev-parse HEAD)" = "$(cat core-revision.txt)" && mvn -B -s .mvn/central-settings.xml -f pinned-core/pom.xml -pl extractpdf4j-core -am install -DskipTests -Dmaven.javadoc.skip=true -Dmaven.source.skip=true
       - name: Validate deployment shell scripts
         run: |
           for script in deploy/*.sh; do bash -n "$script"; done
       - name: Test SSH deployment validation and cleanup
         run: python3 -m unittest discover -s deploy/tests -v
-      - run: mvn -B verify -Dextractpdf4j.requireUnified=true
+      - run: mvn -B -s .mvn/central-settings.xml verify -Dextractpdf4j.requireUnified=true
+      - name: Build and test direct Oracle Linux 9 candidate
+        run: |
+          mvn -B -s .mvn/central-settings.xml -Poracle-linux9 -Djavacpp.platform=linux-x86_64 -Djavacpp.platform.linux-x86_64=linux-x86_64 clean verify -Dextractpdf4j.requireUnified=true
+          bash deploy/smoke-direct.sh target/app.jar
+          mkdir -p direct-artifact
+          cp target/app.jar direct-artifact/app-compatible.jar
+          cp core-revision.txt direct-artifact/
+          (cd direct-artifact && sha256sum app-compatible.jar core-revision.txt > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oracle-linux9-direct-2.4.0
+          path: direct-artifact/
+          retention-days: 14
 
   deploy:
     needs: test
@@ -51,7 +64,7 @@ jobs:
     steps:
       - name: Install build and SSH tools
         run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3 maven openjdk-21-jdk-headless tesseract-ocr tesseract-ocr-eng libgomp1 libglib2.0-0 openssh-client curl tar gzip
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Read pinned source revision
         id: core
         shell: bash
@@ -59,15 +72,15 @@ jobs:
           revision=$(cat core-revision.txt)
           [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           repository: ExtractPDF4J/ExtractPDF4J
           ref: ${{ steps.core.outputs.revision }}
           path: pinned-core
       - name: Install pinned OCR candidate
-        run: mvn -B -f pinned-core/pom.xml -pl extractpdf4j-core -am install -DskipTests -Dmaven.javadoc.skip=true -Dmaven.source.skip=true
+        run: test "$(git -C pinned-core rev-parse HEAD)" = "$(cat core-revision.txt)" && mvn -B -s .mvn/central-settings.xml -f pinned-core/pom.xml -pl extractpdf4j-core -am install -DskipTests -Dmaven.javadoc.skip=true -Dmaven.source.skip=true
       - name: Build and verify the exact JAR being deployed
-        run: mvn -B verify -Dextractpdf4j.requireUnified=true
+        run: mvn -B -s .mvn/central-settings.xml verify -Dextractpdf4j.requireUnified=true
       - name: Package deployment bundle locally
         run: |
           mkdir bundle

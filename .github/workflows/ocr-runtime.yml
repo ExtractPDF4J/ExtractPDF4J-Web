@@ -13,8 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -24,15 +24,15 @@ jobs:
           revision=$(cat core-revision.txt)
           [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           repository: ExtractPDF4J/ExtractPDF4J
           ref: ${{ steps.core.outputs.revision }}
           path: pinned-core
       - name: Build the pinned candidate and actual runtime image
         run: |
-          mvn -B -f pinned-core/pom.xml -pl extractpdf4j-core -am install -DskipTests -Dmaven.javadoc.skip=true -Dmaven.source.skip=true
-          mvn -B -DskipTests package
+          test "$(git -C pinned-core rev-parse HEAD)" = "$(cat core-revision.txt)" && mvn -B -s .mvn/central-settings.xml -f pinned-core/pom.xml -pl extractpdf4j-core -am install -DskipTests -Dmaven.javadoc.skip=true -Dmaven.source.skip=true
+          mvn -B -s .mvn/central-settings.xml -DskipTests package
           mkdir -p bundle acceptance
           cp target/app.jar bundle/app.jar
           cp deploy/Dockerfile.runtime bundle/
