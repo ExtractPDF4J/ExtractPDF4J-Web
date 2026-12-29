@@ -91,6 +91,12 @@ public class ExtractionService {
         process.waitFor(Math.min(left, TimeUnit.MILLISECONDS.toNanos(100)), TimeUnit.NANOSECONDS);
       }
       if (timeout <= 0) throw new ApiException(504, "Extraction timed out. Try a smaller document.");
+      if (process.exitValue() == ExtractionWorker.MEMORY_LIMIT_EXIT) {
+        org.slf4j.LoggerFactory.getLogger(ExtractionService.class)
+            .warn("Extraction worker failed: mode={}, reason=WORKER_MEMORY_LIMIT", mode);
+        throw new ApiException(
+            422, "Document processing exceeded the memory budget. Try a lower-resolution scan or split the document into smaller files.");
+      }
       if (process.exitValue() != 0 || !Files.isRegularFile(output)) {
         org.slf4j.LoggerFactory.getLogger(ExtractionService.class)
             .warn("Extraction worker failed: mode={}, exit={}", mode, process.exitValue());

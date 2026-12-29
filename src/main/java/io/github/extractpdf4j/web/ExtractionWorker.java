@@ -11,7 +11,28 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** Runs only in a disposable child JVM; never starts Spring. */
 public class ExtractionWorker {
+  static final int MEMORY_LIMIT_EXIT = 72;
+
   public static void main(String[] args) throws Exception {
+    try {
+      run(args);
+    } catch (OutOfMemoryError | Exception failure) {
+      // Do not attempt to serialize a response or print document data after heap exhaustion.
+      if (isMemoryFailure(failure)) System.exit(MEMORY_LIMIT_EXIT);
+      throw failure;
+    }
+  }
+
+  static boolean isMemoryFailure(Throwable failure) {
+    // The reflective unified OCR bridge wraps errors thrown by the parser.
+    while (failure instanceof java.lang.reflect.InvocationTargetException wrapped
+        && wrapped.getCause() != null) {
+      failure = wrapped.getCause();
+    }
+    return failure instanceof OutOfMemoryError;
+  }
+
+  private static void run(String[] args) throws Exception {
     Path input = Path.of(args[0]), output = Path.of(args[2]);
     Mode mode = Mode.valueOf(args[1]);
     int maxPages = Integer.parseInt(args[3]);

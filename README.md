@@ -1,6 +1,6 @@
 # ExtractPDF4J Spring Boot API
 
-Backend for the [React demo](https://github.com/ExtractPDF4J/ExtractPDF4J-WebReact), using **ExtractPDF4J 2.4.0**. The CI workflow installs the exact pinned candidate revision until the 2.4.0 artifacts are available from Maven Central. This repository contains no frontend. The previous static website is preserved in Git history.
+Backend for the [React demo](https://github.com/ExtractPDF4J/ExtractPDF4J-WebReact), using **ExtractPDF4J 2.4.0**. The CI workflow installs the exact pinned candidate revision until the 2.4.0 artifacts are available from Maven Central. The current pin includes the high-resolution PDF image-decoding follow-up; it is a development source revision, not evidence of Maven Central publication. This repository contains no frontend. The previous static website is preserved in Git history.
 
 - [Java library](https://github.com/ExtractPDF4J/ExtractPDF4J)
 - [Library documentation](https://extractpdf4j.github.io/ExtractPDF4J/)
@@ -44,7 +44,7 @@ curl -X POST http://localhost:8080/api/v1/extract/upload \
 
 Sample IDs: `statement` (STREAM), `invoice` (LATTICE), `scanned` (OCRSTREAM). Omit `mode` for a sample's suggested mode. Uploaded files default to STREAM. HYBRID is also available.
 
-Responses contain `tables`, `seconds`, `mode`, `source`, `libraryVersion`, `resultStatus` and `warnings`. Unified OCR also returns the structured `document` (page text, semantic fields and evidence when available). Empty results distinguish no tables from no readable text; they never certify that a source page is blank. Each table contains `filename`, `columns`, `rows`, `csv` and `headerSource`. `csv` is the library's original CSV; the UI downloads it locally. Uploaded documents retain all extracted rows and receive generic display headings. Sample display headings are documented in the catalog; scanned output does not contain a CSV header.
+Responses contain `tables`, `seconds`, `mode`, `source`, `libraryVersion`, `resultStatus` and `warnings`. Unified OCR also returns the structured `document` (page text, semantic fields and evidence when available). Empty results distinguish no tables from no readable text; they never certify that a source page is blank. When an isolated worker exceeds its Java memory budget, the API reports a specific, content-free error rather than silently returning no text. PDF image subsampling reduces high-resolution decoding memory but does not guarantee all scanned documents fit the worker limits. Each table contains `filename`, `columns`, `rows`, `csv` and `headerSource`. `csv` is the library's original CSV; the UI downloads it locally. Uploaded documents retain all extracted rows and receive generic display headings. Sample display headings are documented in the catalog; scanned output does not contain a CSV header.
 
 Errors have an `error` message. HTTP statuses: 400 invalid request/mode/file signature, 404 missing sample, 413 oversized input, 422 unreadable/encrypted/over-limit PDF or failed extraction, 429 another extraction is running, 504 extraction timeout. CORS permits only configured browser origins; CORS is not authentication.
 

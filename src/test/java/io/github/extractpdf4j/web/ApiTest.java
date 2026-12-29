@@ -76,6 +76,58 @@ class ApiTest {
   }
 
   @Test
+  void highResolutionImageOnlyPdfWorksIn256MiBWorker() throws Exception {
+    if (!UnifiedOcrSupport.available()) return;
+    try (var pdf = new org.apache.pdfbox.pdmodel.PDDocument();
+         var bytes = new ByteArrayOutputStream()) {
+      // Physical page size is ordinary, but each source JPEG has almost 35 million pixels.
+      // Generate the fixture at test time rather than shipping large binary documents.
+      for (String reference : List.of("TEST-SCAN-1042", "TEST-SCAN-9876")) {
+        var image = new java.awt.image.BufferedImage(4950, 7050, java.awt.image.BufferedImage.TYPE_3BYTE_BGR);
+        var graphics = image.createGraphics();
+        try {
+          graphics.setColor(java.awt.Color.WHITE);
+          graphics.fillRect(0, 0, image.getWidth(), image.getHeight());
+          graphics.setColor(java.awt.Color.BLACK);
+          graphics.setFont(new java.awt.Font("SansSerif", java.awt.Font.PLAIN, 160));
+          graphics.drawString("FICTIONAL QA DOCUMENT", 350, 600);
+          graphics.drawString("Reference: " + reference, 350, 1000);
+          graphics.drawString("Total: NZD 57.50", 350, 1400);
+        } finally {
+          graphics.dispose();
+        }
+        try {
+          var page = new org.apache.pdfbox.pdmodel.PDPage(
+              new org.apache.pdfbox.pdmodel.common.PDRectangle(594, 846));
+          pdf.addPage(page);
+          var jpeg = org.apache.pdfbox.pdmodel.graphics.image.JPEGFactory.createFromImage(pdf, image);
+          try (var content = new org.apache.pdfbox.pdmodel.PDPageContentStream(pdf, page)) {
+            content.drawImage(jpeg, 0, 0, 594, 846);
+          }
+        } finally {
+          image.flush();
+        }
+      }
+      pdf.save(bytes);
+      assertTrue(bytes.size() < 5 * 1024 * 1024);
+      var constrained = new ExtractionService(180, 2, "256m");
+      var result = constrained.extract(bytes.toByteArray(), Mode.OCR, null);
+      var pages = result.document().get("pages");
+      assertEquals(2, pages.size());
+      assertTrue(pages.get(0).get("text").asText().contains("TEST-SCAN-1042"), pages.get(0).get("text").asText());
+      assertTrue(pages.get(1).get("text").asText().contains("TEST-SCAN-9876"), pages.get(1).get("text").asText());
+    }
+  }
+
+  @Test
+  void memoryFailureClassificationDoesNotExposeDocumentContent() {
+    assertTrue(ExtractionWorker.isMemoryFailure(new OutOfMemoryError()));
+    assertTrue(ExtractionWorker.isMemoryFailure(
+        new java.lang.reflect.InvocationTargetException(new OutOfMemoryError())));
+    assertFalse(ExtractionWorker.isMemoryFailure(new IOException("private text")));
+  }
+
+  @Test
   void reportsEmptyPagesWithoutCallingThemBlank() throws Exception {
     if (!UnifiedOcrSupport.available()) return;
     try (var pdf = new org.apache.pdfbox.pdmodel.PDDocument();
