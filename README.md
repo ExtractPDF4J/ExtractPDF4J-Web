@@ -105,8 +105,7 @@ For Oracle Linux 9, use the `opc` login and `deploy/bootstrap-oraclelinux.sh`. H
 ## Upgrade the direct Oracle systemd deployment to 2.4.0
 
 This is separate from the optional container pipeline. The current direct deployment
-uses `/opt/extractpdf4j-runtime/app-compatible.jar` and Java 21. First confirm 2.4.0
-is published to Maven Central; a GitHub release page alone does not publish JARs.
+uses `/opt/extractpdf4j-runtime/app-compatible.jar` and Java 21. Install the exact pinned core locally using the source build above, or download the verified Oracle artifact from API CI. Maven Central publication is unnecessary.
 
 Build on your development machine with Java 21 and Maven:
 
