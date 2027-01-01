@@ -16,6 +16,7 @@ public class ExtractionWorker {
     Mode mode = Mode.valueOf(args[1]);
     int maxPages = Integer.parseInt(args[3]);
     String sampleId = args[4];
+    boolean business = args.length > 5 && Boolean.parseBoolean(args[5]);
     Sample sample =
         SampleCatalog.ALL.stream()
             .filter(s -> s.id().equals(sampleId) && s.mode() == mode)
@@ -55,10 +56,12 @@ public class ExtractionWorker {
     long start = System.nanoTime();
     List<Table> tables;
     tools.jackson.databind.JsonNode documentJson = null;
+    tools.jackson.databind.JsonNode businessJson = null;
     if (mode == Mode.OCR) {
-      var result = UnifiedOcrSupport.extract(input, dpi, maxPages);
+      var result = UnifiedOcrSupport.extract(input, dpi, maxPages, business);
       tables = result.tables();
       documentJson = result.document();
+      businessJson = result.businessIntelligence();
     } else {
       BaseParser parser = switch (mode) {
         case STREAM -> new StreamParser(input.toString());
@@ -99,7 +102,7 @@ public class ExtractionWorker {
                 Math.round((System.nanoTime() - start) / 1e7) / 100.0,
                 mode,
                 "Fresh ExtractPDF4J execution",
-                LibraryVersion.current(), documentJson));
+                LibraryVersion.current(), documentJson, null, List.of(), businessJson));
   }
   private static void reject(Path output, String reason) throws Exception {
     new JsonMapper().writeValue(output.toFile(), Map.of("error", reason));

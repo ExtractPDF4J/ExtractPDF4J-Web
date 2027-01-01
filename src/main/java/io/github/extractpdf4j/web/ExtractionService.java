@@ -29,6 +29,14 @@ public class ExtractionService {
   }
 
   public Extraction extract(byte[] data, Mode mode, Sample sample) throws IOException {
+    return extract(data, mode, sample, false);
+  }
+
+  public Extraction extract(byte[] data, Mode mode, Sample sample, boolean businessIntelligence) throws IOException {
+    if (businessIntelligence && mode != Mode.OCR)
+      throw new ApiException(400, "Business intelligence requires OCR mode.");
+    if (businessIntelligence && !UnifiedOcrSupport.businessAvailable())
+      throw new ApiException(503, "Business intelligence is not available on this deployment.");
     if (data.length == 0 || data.length > 20 * 1024 * 1024)
       throw new ApiException(413, "Choose a document between 1 byte and 20 MiB.");
     if (mode == Mode.OCR && !UnifiedOcrSupport.available())
@@ -76,7 +84,7 @@ public class ExtractionService {
               mode.name(),
               output.toString(),
               String.valueOf(maxPages),
-              sample == null ? "" : sample.id()));
+              sample == null ? "" : sample.id(), Boolean.toString(businessIntelligence)));
       process =
           new ProcessBuilder(cmd)
               .directory(dir.toFile())
@@ -101,6 +109,9 @@ public class ExtractionService {
         throw new ApiException(422, "The result is too large. Try a smaller document.");
       var tree = mapper.readTree(output.toFile());
       if (tree.has("error")) throw new ApiException(422, tree.get("error").asText());
+      if (businessIntelligence && (!tree.path("businessIntelligence").isObject()
+          || tree.path("businessIntelligence").path("schemaVersion").asInt() != 1))
+        throw new ApiException(422, "Business intelligence result was unavailable. Retry or review the source.");
       return mapper.treeToValue(tree, Extraction.class);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();

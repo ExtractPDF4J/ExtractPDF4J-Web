@@ -28,7 +28,7 @@ public class ExtractionController {
 
   @GetMapping("/health")
   public Map<String, Object> health() {
-    return Map.of("status", "ok", "libraryVersion", LibraryVersion.current(), "coreRevision", LibraryVersion.sourceRevision(), "uploadsEnabled", uploads, "unifiedOcrEnabled", UnifiedOcrSupport.available());
+    return Map.of("status", "ok", "libraryVersion", LibraryVersion.current(), "coreRevision", LibraryVersion.sourceRevision(), "uploadsEnabled", uploads, "unifiedOcrEnabled", UnifiedOcrSupport.available(), "businessIntelligenceEnabled", UnifiedOcrSupport.businessAvailable());
   }
 
   @GetMapping("/modes")
@@ -56,17 +56,18 @@ public class ExtractionController {
   public Extraction sample(@RequestBody SampleRequest request) throws IOException {
     Sample sample = catalog.find(request.sample());
     return service.extract(
-        catalog.pdf(sample), request.mode() == null ? sample.mode() : mode(request.mode()), sample);
+        catalog.pdf(sample), request.mode() == null ? sample.mode() : mode(request.mode()), sample, Boolean.TRUE.equals(request.businessIntelligence()));
   }
 
   @PostMapping(value = "/extract/upload", consumes = "multipart/form-data")
   public Extraction upload(
-      @RequestPart("file") MultipartFile file, @RequestParam(defaultValue = "STREAM") String mode)
+      @RequestPart("file") MultipartFile file, @RequestParam(defaultValue = "STREAM") String mode,
+      @RequestParam(defaultValue = "false") boolean businessIntelligence)
       throws IOException {
     if (!uploads)
       throw new ApiException(
           403, "Uploads are disabled on this deployment. Choose a synthetic sample.");
-    return service.extract(file.getBytes(), mode(mode), null);
+    return service.extract(file.getBytes(), mode(mode), null, businessIntelligence);
   }
 
   private Mode mode(String value) {

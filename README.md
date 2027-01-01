@@ -148,3 +148,21 @@ is required. It does not enable optional neural-model workers.
 
 For the existing direct JVM/Caddy service, follow [the safe systemd upgrade](deploy/DIRECT.md).
 Do not enable the container deployment flag for this direct JVM installation.
+
+### Business intelligence (opt-in Phase 5)
+
+`GET /api/v1/health` reports `businessIntelligenceEnabled`. To request the
+versioned strict business projection, use OCR mode with
+`"businessIntelligence": true` in a sample JSON request, or
+`-F businessIntelligence=true` in an upload multipart request. Older/default
+requests have unchanged results. Unsupported mode yields 400; unavailable
+business capability yields 503. The response retains the original tables and
+OCR document and adds optional `businessIntelligence` (schemaVersion 1), with
+observed evidence, scopes, records, cross-page links, reconciliation checks and
+unresolved issues. An empty result is not proof the document is blank.
+Calculations are separate from printed values; review every unresolved or
+mismatched claim. The existing worker isolation, timeout, pixel/page/token,
+result-size limits and no-store privacy policy still apply. Use only synthetic
+or non-sensitive samples on public deployments. Do not merge this companion
+API PR until the exact pinned core candidate has passed review and been merged.
+Run the existing pinned-core CI and `mvn -B verify -Dextractpdf4j.requireUnified=true -Dextractpdf4j.requireBusiness=true`.
