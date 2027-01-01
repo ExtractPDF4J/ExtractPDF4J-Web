@@ -76,6 +76,56 @@ class ApiTest {
   }
 
   @Test
+  void businessIntelligenceIsOptInAndAdvertised() throws Exception {
+    boolean available = UnifiedOcrSupport.businessAvailable();
+    if (Boolean.getBoolean("extractpdf4j.requireBusiness") || Boolean.getBoolean("extractpdf4j.requireUnified")) assertTrue(available);
+    var mapper = new tools.jackson.databind.json.JsonMapper();
+    assertEquals(available, mapper.readTree(request("/health", "GET", null, null).body())
+        .path("businessIntelligenceEnabled").asBoolean());
+    assertEquals(400, request("/extract", "POST",
+        "{\"sample\":\"statement\",\"mode\":\"STREAM\",\"businessIntelligence\":true}", null).statusCode());
+    var legacy = request("/extract", "POST", "{\"sample\":\"statement\",\"mode\":\"STREAM\"}", null);
+    assertEquals(200, legacy.statusCode());
+    assertTrue(mapper.readTree(legacy.body()).path("businessIntelligence").isNull()
+        || mapper.readTree(legacy.body()).path("businessIntelligence").isMissingNode());
+    var response = request("/extract", "POST",
+        "{\"sample\":\"statement\",\"mode\":\"OCR\",\"businessIntelligence\":true}", null);
+    assertEquals(available ? 200 : 503, response.statusCode(), response.body());
+    if (available) {
+      var result = mapper.readTree(response.body());
+      assertFalse(result.path("document").path("text").asText().isBlank());
+      var business = result.path("businessIntelligence");
+      assertEquals(1, business.path("schemaVersion").asInt());
+      assertFalse(business.path("scopes").isEmpty());
+      assertFalse(business.path("source").path("evidence").isEmpty());
+      assertTrue(business.path("records").isArray());
+      assertTrue(business.path("checks").isArray());
+      var limited = new ExtractionService(0, 10, "768m");
+      var sample = catalog.find("statement");
+      for (int attempt = 0; attempt < 2; attempt++)
+        assertEquals(504, assertThrows(ApiException.class,
+            () -> limited.extract(catalog.pdf(sample), Mode.OCR, sample, true)).status);
+    }
+  }
+
+  @Test
+  void multipartBusinessOptionPropagatesToWorker() throws Exception {
+    var sample = catalog.find("statement");
+    String boundary = "SyntheticBusinessTestBoundary";
+    var bytes = new ByteArrayOutputStream();
+    bytes.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"synthetic.pdf\"\r\nContent-Type: application/pdf\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+    bytes.write(catalog.pdf(sample));
+    bytes.write(("\r\n--" + boundary + "\r\nContent-Disposition: form-data; name=\"mode\"\r\n\r\nOCR\r\n--" + boundary
+        + "\r\nContent-Disposition: form-data; name=\"businessIntelligence\"\r\n\r\ntrue\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+    var response = client.send(HttpRequest.newBuilder(URI.create("http://localhost:"+port+"/api/v1/extract/upload"))
+        .header("Content-Type","multipart/form-data; boundary="+boundary)
+        .POST(HttpRequest.BodyPublishers.ofByteArray(bytes.toByteArray())).build(), HttpResponse.BodyHandlers.ofString());
+    assertEquals(UnifiedOcrSupport.businessAvailable()?200:503,response.statusCode(),response.body());
+    if(UnifiedOcrSupport.businessAvailable())
+      assertEquals(1,new tools.jackson.databind.json.JsonMapper().readTree(response.body()).path("businessIntelligence").path("schemaVersion").asInt());
+  }
+
+  @Test
   void reportsEmptyPagesWithoutCallingThemBlank() throws Exception {
     if (!UnifiedOcrSupport.available()) return;
     try (var pdf = new org.apache.pdfbox.pdmodel.PDDocument();
@@ -88,6 +138,12 @@ class ApiTest {
       assertTrue(result.warnings().stream().anyMatch(w -> w.code().equals("NO_TEXT")));
       assertEquals(List.of(1, 2), result.warnings().stream()
           .filter(w -> w.code().equals("PAGE_NO_TEXT")).map(ExtractionWarning::page).toList());
+      if (UnifiedOcrSupport.businessAvailable()) {
+        var business = service.extract(bytes.toByteArray(), Mode.OCR, null, true);
+        assertEquals("NO_TEXT_OR_TABLES", business.resultStatus());
+        assertTrue(business.businessIntelligence().path("records").isEmpty());
+        assertTrue(business.businessIntelligence().path("scopes").isArray());
+      }
       var legacy = service.extract(bytes.toByteArray(), Mode.STREAM, null);
       assertEquals("NO_TABLES", legacy.resultStatus());
       assertTrue(legacy.warnings().stream().noneMatch(w -> w.code().equals("NO_TEXT")));
